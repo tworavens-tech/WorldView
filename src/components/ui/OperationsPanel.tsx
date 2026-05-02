@@ -15,10 +15,12 @@ interface OperationsPanelProps {
     traffic: boolean;
     cctv: boolean;
     ships: boolean;
+    zones: boolean;
+    heatmap: boolean;
   };
-  onLayerToggle: (layer: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships') => void;
-  /** Optional per-layer loading state (e.g. ships takes ~20s on first fetch) */
-  layerLoading?: Partial<Record<'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships', boolean>>;
+  onLayerToggle: (layer: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap') => void;
+  /** Optional per-layer loading state */
+  layerLoading?: Partial<Record<'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap', boolean>>;
   mapTiles: 'google' | 'osm';
   onMapTilesChange: (tile: 'google' | 'osm') => void;
   showPaths: boolean;
@@ -33,6 +35,12 @@ interface OperationsPanelProps {
   onLocateMe: () => void;
   geoStatus: GeoStatus;
   isMobile: boolean;
+  // Zone filters
+  zoneFilters: { gpsBlockade: boolean; warZones: boolean; sanctions: boolean };
+  onZoneFilterToggle: (key: 'gpsBlockade' | 'warZones' | 'sanctions') => void;
+  // Heatmap mode
+  heatmapMode: 'flights' | 'ships' | 'combined';
+  onHeatmapModeChange: (mode: 'flights' | 'ships' | 'combined') => void;
 }
 
 const SHADER_OPTIONS: { value: ShaderMode; label: string; colour: string }[] = [
@@ -42,13 +50,15 @@ const SHADER_OPTIONS: { value: ShaderMode; label: string; colour: string }[] = [
   { value: 'flir', label: 'FLIR', colour: 'text-wv-amber' },
 ];
 
-const LAYER_OPTIONS: { key: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships'; label: string; icon: string }[] = [
+const LAYER_OPTIONS: { key: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap'; label: string; icon: string }[] = [
   { key: 'flights', label: 'LIVE FLIGHTS', icon: '✈' },
   { key: 'satellites', label: 'SATELLITES', icon: '🛰' },
   { key: 'earthquakes', label: 'SEISMIC', icon: '🌍' },
   { key: 'traffic', label: 'STREET TRAFFIC', icon: '🚗' },
   { key: 'cctv', label: 'CCTV FEEDS', icon: '📹' },
   { key: 'ships', label: 'NAVAL / AIS', icon: '🚢' },
+  { key: 'zones', label: 'GEO ZONES', icon: '⚠' },
+  { key: 'heatmap', label: 'DENSITY MAP', icon: '🔥' },
 ];
 
 const ALTITUDE_BANDS: { band: AltitudeBand; label: string; colour: string; dotColour: string }[] = [
@@ -84,6 +94,10 @@ export default function OperationsPanel({
   onLocateMe,
   geoStatus,
   isMobile,
+  zoneFilters,
+  onZoneFilterToggle,
+  heatmapMode,
+  onHeatmapModeChange,
 }: OperationsPanelProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -263,6 +277,66 @@ export default function OperationsPanel({
               >
                 <span className={`w-2 h-2 rounded-full ${satCategoryFilter[category] ? dotColour : 'bg-wv-muted/20'}`} />
                 <span className="tracking-wider">{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Zone Filters */}
+      {layers.zones && (
+        <div className="p-3 border-t border-wv-border">
+          <div className="text-[9px] text-wv-muted tracking-widest uppercase mb-2">Zone Filters</div>
+          <div className="flex flex-col gap-0.5">
+            {([
+              { key: 'gpsBlockade' as const, label: 'GPS BLOCKED', color: 'text-[#FF0080]', dot: 'bg-[#FF0080]' },
+              { key: 'warZones' as const,    label: 'CONFLICT ZONES', color: 'text-[#FF2200]', dot: 'bg-[#FF2200]' },
+              { key: 'sanctions' as const,   label: 'SANCTIONS', color: 'text-[#FFB300]', dot: 'bg-[#FFB300]' },
+            ]).map(({ key, label, color, dot }) => (
+              <button
+                key={key}
+                onClick={() => onZoneFilterToggle(key)}
+                className={`
+                  flex items-center gap-2 px-2 py-1 rounded text-[9px]
+                  transition-all duration-200 text-left
+                  ${isMobile ? 'min-h-[40px]' : ''}
+                  ${zoneFilters[key]
+                    ? `${color} bg-white/5`
+                    : 'text-wv-muted/40 hover:text-wv-muted hover:bg-white/5 line-through'
+                  }
+                `}
+              >
+                <span className={`w-2 h-2 rounded-full ${zoneFilters[key] ? dot : 'bg-wv-muted/20'}`} />
+                <span className="tracking-wider">{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Heatmap Mode */}
+      {layers.heatmap && (
+        <div className="p-3 border-t border-wv-border">
+          <div className="text-[9px] text-wv-muted tracking-widest uppercase mb-2">Density Source</div>
+          <div className="grid grid-cols-3 gap-1">
+            {([
+              { value: 'flights' as const, label: 'FLIGHTS' },
+              { value: 'ships' as const, label: 'SHIPS' },
+              { value: 'combined' as const, label: 'ALL' },
+            ]).map(({ value, label }) => (
+              <button
+                key={value}
+                onClick={() => onHeatmapModeChange(value)}
+                className={`
+                  px-1 py-1.5 rounded text-[9px] font-bold tracking-wider
+                  transition-all duration-200
+                  ${heatmapMode === value
+                    ? 'text-wv-cyan bg-wv-cyan/20 ring-1 ring-wv-cyan/30'
+                    : 'text-wv-muted hover:text-wv-text hover:bg-white/5'
+                  }
+                `}
+              >
+                {label}
               </button>
             ))}
           </div>

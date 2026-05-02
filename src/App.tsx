@@ -8,10 +8,13 @@ import FlightLayer from './components/layers/FlightLayer';
 import TrafficLayer from './components/layers/TrafficLayer';
 import CCTVLayer from './components/layers/CCTVLayer';
 import ShipLayer from './components/layers/ShipLayer';
+import ZonesLayer from './components/layers/ZonesLayer';
+import HeatmapLayer from './components/layers/HeatmapLayer';
 import type { AltitudeBand } from './components/layers/FlightLayer';
 import type { SatelliteCategory } from './components/layers/SatelliteLayer';
 import OperationsPanel from './components/ui/OperationsPanel';
 import StatusBar from './components/ui/StatusBar';
+import { IntelligencePanel } from './components/ui/IntelligencePanel';
 import IntelFeed from './components/ui/IntelFeed';
 import AudioToggle from './components/ui/AudioToggle';
 import CCTVPanel from './components/ui/CCTVPanel';
@@ -84,7 +87,7 @@ function App() {
   const [shaderMode, setShaderMode] = useState<ShaderMode>('crt');
 
   // State: map tiles (google 3D vs OSM for testing)
-  const [mapTiles, setMapTiles] = useState<'google' | 'osm'>('google');
+  const [mapTiles, setMapTiles] = useState<'google' | 'osm'>('osm');
 
   // State: data layer visibility
   const [layers, setLayers] = useState({
@@ -94,7 +97,22 @@ function App() {
     traffic: false,
     cctv: true,
     ships: false,
+    zones: true,
+    heatmap: false,
   });
+
+  // State: zone sub-filters
+  const [zoneFilters, setZoneFilters] = useState({
+    gpsBlockade: true,
+    warZones: true,
+    sanctions: true,
+  });
+
+  // State: heatmap mode
+  const [heatmapMode, setHeatmapMode] = useState<'flights' | 'ships' | 'combined'>('combined');
+
+  // State: intelligence panel visibility
+  const [showIntelPanel, setShowIntelPanel] = useState(false);
 
   // State: CCTV country filter
   const [cctvCountryFilter, setCctvCountryFilter] = useState('ALL');
@@ -262,12 +280,20 @@ function App() {
   // Handlers
   const handleCameraChange = useCallback(
     (lat: number, lon: number, alt: number, heading: number, pitch: number) => {
-      setCamera({ latitude: lat, longitude: lon, altitude: alt, heading, pitch });
+      setCamera((prev) => {
+        const samePosition =
+          Math.abs(prev.latitude - lat) < 0.0001 &&
+          Math.abs(prev.longitude - lon) < 0.0001 &&
+          Math.abs(prev.altitude - alt) < 10 &&
+          Math.abs(prev.heading - heading) < 0.5 &&
+          Math.abs(prev.pitch - pitch) < 0.5;
+        return samePosition ? prev : { latitude: lat, longitude: lon, altitude: alt, heading, pitch };
+      });
     },
     []
   );
 
-  const handleLayerToggle = useCallback((layer: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships') => {
+  const handleLayerToggle = useCallback((layer: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap') => {
     setLayers((prev) => {
       const next = !prev[layer];
       audio.play(next ? 'toggleOn' : 'toggleOff');
@@ -412,6 +438,19 @@ function App() {
           visible={layers.ships}
           isTracking={!!trackedEntity}
         />
+        <ZonesLayer
+          visible={layers.zones}
+          showGpsBlockade={zoneFilters.gpsBlockade}
+          showWarZones={zoneFilters.warZones}
+          showSanctions={zoneFilters.sanctions}
+        />
+        <HeatmapLayer
+          visible={layers.heatmap}
+          flights={flights}
+          ships={ships}
+          mode={heatmapMode}
+          gridDegrees={3}
+        />
       </GlobeViewer>
 
       {/* Tactical UI Overlay */}
@@ -437,6 +476,13 @@ function App() {
         onLocateMe={() => { audio.play('click'); geoLocate(); }}
         geoStatus={geoStatus}
         isMobile={isMobile}
+        zoneFilters={zoneFilters}
+        onZoneFilterToggle={(key) => {
+          audio.play('click');
+          setZoneFilters((prev) => ({ ...prev, [key]: !prev[key] }));
+        }}
+        heatmapMode={heatmapMode}
+        onHeatmapModeChange={(mode) => { audio.play('click'); setHeatmapMode(mode); }}
       />
       <IntelFeed items={allFeedItems} isMobile={isMobile} />
       {layers.cctv && (
@@ -468,6 +514,46 @@ function App() {
         }}
       />
       <AudioToggle muted={audio.muted} onToggle={audio.toggleMute} isMobile={isMobile} />
+
+      {/* Intelligence Center toggle button */}
+      <button
+        onClick={() => setShowIntelPanel((p) => !p)}
+        className={`fixed top-4 left-1/2 -translate-x-1/2 px-3 py-1 text-xs font-mono border rounded transition z-50 ${
+          showIntelPanel
+            ? 'bg-cyan-500/30 border-cyan-400 text-cyan-200'
+            : 'bg-black/60 border-cyan-500/40 text-cyan-400 hover:border-cyan-400'
+        }`}
+      >
+        ◉ INTEL CENTER
+      </button>
+
+      {/* Intelligence Panel — search, AI analysis */}
+      {showIntelPanel && (
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 w-80 z-50">
+          <IntelligencePanel
+            ships={ships.map((s) => ({
+              id: String(s.mmsi),
+              type: 'ship' as const,
+              name: s.name || `MMSI-${s.mmsi}`,
+              latitude: s.latitude,
+              longitude: s.longitude,
+              heading: s.heading,
+              speed: s.sog,
+              country: s.country,
+            }))}
+            flights={flights.map((f) => ({
+              id: f.icao24,
+              type: 'flight' as const,
+              name: f.callsign || f.icao24,
+              latitude: f.latitude,
+              longitude: f.longitude,
+              heading: f.heading,
+              speed: f.velocity,
+              country: f.country,
+            }))}
+          />
+        </div>
+      )}
     </div>
   );
 }

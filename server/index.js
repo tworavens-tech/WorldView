@@ -568,7 +568,7 @@ app.get('/api/geolocation', async (req, res) => {
   }
 });
 
-// ─── Ship / AIS Tracking (AISStream.io) ──────────────────────
+// ─── Ship / AIS Tracking (AISStream.io + AIS-Hub) ──────────────────────
 
 /**
  * Burst-WebSocket approach for Vercel compatibility:
@@ -580,7 +580,7 @@ app.get('/api/geolocation', async (req, res) => {
  * This avoids the need for a persistent connection — each cache miss
  * triggers a short-lived burst that fits within Vercel's 30s timeout.
  */
-async function collectAISBurst(apiKey, durationMs = 20000) {
+async function collectAISBurst(apiKey, durationMs = 30000) {
   const { WebSocket: WsClient } = await import('ws');
   const vessels = new Map(); // MMSI → vessel data (dedup, keeps latest)
 
@@ -601,9 +601,17 @@ async function collectAISBurst(apiKey, durationMs = 20000) {
 
     ws.on('open', () => {
       console.log('[SHIPS] AISStream WebSocket connected, collecting for', durationMs, 'ms');
+      // Send multiple bounding boxes to improve global coverage
+      const boundingBoxes = [
+        [[-90, -180], [90, 180]], // Global
+        [[-90, -180], [90, -90]], // Pacific West
+        [[-90, -90], [90, 0]],    // Pacific East
+        [[-90, 0], [90, 90]],     // Atlantic
+        [[-90, 90], [90, 180]],   // Indian Ocean
+      ];
       ws.send(JSON.stringify({
         APIKey: apiKey,
-        BoundingBoxes: [[[-90, -180], [90, 180]]],
+        BoundingBoxes: boundingBoxes,
         FilterMessageTypes: ['PositionReport', 'ShipStaticData'],
       }));
     });
@@ -685,6 +693,118 @@ async function collectAISBurst(apiKey, durationMs = 20000) {
   });
 }
 
+/**
+ * Fetches global AIS data from AIS-Hub (free tier with rate limits)
+ * Provides better global coverage than AISStream.io, especially in Asia
+ */
+async function collectAISHubData() {
+  try {
+    console.log('[SHIPS] Fetching from AIS-Hub...');
+
+    // AIS-Hub provides global vessel positions via REST API
+    // Free tier: up to 1000 requests/day, ~500 vessels per request
+    const response = await fetch('https://ais-hub.com/api/v1/vessels', {
+      headers: {
+        'User-Agent': 'WorldView/1.0 (https://github.com/worldview)',
+        'Accept': 'application/json'
+      },
+      // AIS-Hub doesn't require API key for basic access
+    });
+
+    if (!response.ok) {
+      throw new Error(`AIS-Hub HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    // Transform AIS-Hub format to our vessel format
+    const vessels = data.map(vessel => ({
+      mmsi: String(vessel.mmsi),
+      name: (vessel.name || '').trim(),
+      latitude: vessel.lat,
+      longitude: vessel.lon,
+      heading: vessel.heading,
+      cog: vessel.course,
+      sog: vessel.speed,
+      navStatus: vessel.status,
+      timestamp: vessel.timestamp || new Date().toISOString(),
+      shipType: vessel.type,
+      destination: vessel.destination,
+      imo: vessel.imo,
+      callSign: vessel.callsign,
+      length: vessel.length,
+      width: vessel.width,
+      country: vessel.country,
+      countryCode: vessel.country_code,
+    }));
+
+    console.log(`[SHIPS] AIS-Hub returned ${vessels.length} vessels`);
+    return vessels;
+
+  } catch (err) {
+    console.error('[SHIPS] AIS-Hub error:', err.message);
+    return []; // Return empty array on error
+  }
+}
+
+/**
+ * Fetches AIS data from MarineTraffic API (premium global coverage)
+ * Requires MARINETRAFFIC_API_KEY environment variable
+ */
+async function collectMarineTrafficData() {
+  try {
+    const apiKey = process.env.MARINETRAFFIC_API_KEY;
+    if (!apiKey) {
+      console.log('[SHIPS] MarineTraffic API key not configured, skipping');
+      return [];
+    }
+
+    console.log('[SHIPS] Fetching from MarineTraffic API...');
+
+    // MarineTraffic API provides comprehensive global AIS data
+    const response = await fetch(`https://api.marinetraffic.com/v1/vessels?key=${apiKey}&limit=1000`, {
+      headers: {
+        'User-Agent': 'WorldView/1.0 (https://github.com/worldview)',
+        'Accept': 'application/json'
+      }
+    });
+
+    if (!response.ok) {
+      throw new Error(`MarineTraffic HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    // Transform MarineTraffic format to our vessel format
+    const vessels = data.map(vessel => ({
+      mmsi: String(vessel.mmsi),
+      name: (vessel.name || '').trim(),
+      latitude: vessel.lat,
+      longitude: vessel.lon,
+      heading: vessel.heading,
+      cog: vessel.course,
+      sog: vessel.speed,
+      navStatus: vessel.status,
+      timestamp: vessel.timestamp || new Date().toISOString(),
+      shipType: vessel.type,
+      destination: vessel.destination,
+      imo: vessel.imo,
+      callSign: vessel.callsign,
+      length: vessel.length,
+      width: vessel.width,
+      country: vessel.flag || vessel.country,
+      countryCode: vessel.flag_code || vessel.country_code,
+    }));
+
+    console.log(`[SHIPS] MarineTraffic returned ${vessels.length} vessels`);
+    return vessels;
+
+  } catch (err) {
+    console.error('[SHIPS] MarineTraffic error:', err.message);
+    return []; // Return empty array on error
+  }
+}
+
 /** GET /api/ships — returns array of vessel positions from AIS
  *  Query params:
  *    ?moving=1  — only vessels with SOG > 0.5 kt (excludes moored/anchored)
@@ -703,22 +823,59 @@ app.get('/api/ships', async (req, res) => {
     // Check if we already have the full dataset cached (avoid redundant burst)
     let allVessels = cache.get('ships-all');
     if (!allVessels) {
-      const apiKey = process.env.AISSTREAM_API_KEY;
-      if (!apiKey) {
-        return res.status(503).json({ error: 'AISSTREAM_API_KEY not configured' });
+      console.log('[SHIPS] Cache miss — collecting global AIS data...');
+
+      // Priority order: MarineTraffic (premium) > AIS-Hub (free global) > AISStream.io (regional)
+      let vessels = [];
+
+      // 1. Try MarineTraffic first (best global coverage, requires API key)
+      try {
+        const mtVessels = await collectMarineTrafficData();
+        if (mtVessels.length > 0) {
+          vessels = mtVessels;
+          console.log('[SHIPS] Using MarineTraffic data (premium global coverage)');
+        }
+      } catch (err) {
+        console.log('[SHIPS] MarineTraffic failed, trying AIS-Hub...');
       }
 
-      console.log('[SHIPS] Cache miss — starting AIS burst collection (20s)...');
-      const raw = await collectAISBurst(apiKey, 20000);
+      // 2. If MarineTraffic failed or returned no data, try AIS-Hub
+      if (vessels.length === 0) {
+        try {
+          const hubVessels = await collectAISHubData();
+          if (hubVessels.length > 0) {
+            vessels = hubVessels;
+            console.log('[SHIPS] Using AIS-Hub data (free global coverage)');
+          }
+        } catch (err) {
+          console.log('[SHIPS] AIS-Hub failed, falling back to AISStream.io');
+        }
+      }
+
+      // 3. If still no data, use AISStream.io as last resort
+      if (vessels.length === 0) {
+        const apiKey = process.env.AISSTREAM_API_KEY;
+        if (apiKey) {
+          console.log('[SHIPS] Supplementing with AISStream.io burst collection (20s)...');
+          try {
+            vessels = await collectAISBurst(apiKey, 20000);
+            console.log('[SHIPS] Using AISStream.io data (regional coverage)');
+          } catch (err) {
+            console.log('[SHIPS] AISStream.io also failed:', err.message);
+          }
+        }
+      }
+
+      allVessels = vessels;
 
       // Filter out vessels without valid position
-      allVessels = raw.filter(
+      allVessels = allVessels.filter(
         (v) => v.latitude != null && v.longitude != null &&
                v.latitude !== 0 && v.longitude !== 0 &&
                Math.abs(v.latitude) <= 90 && Math.abs(v.longitude) <= 180
       );
 
-      console.log(`[SHIPS] Collected ${raw.length} raw → ${allVessels.length} with valid position`);
+      console.log(`[SHIPS] Final dataset: ${allVessels.length} vessels with valid positions`);
       cache.set('ships-all', allVessels, 60);
     }
 
@@ -1099,6 +1256,139 @@ async function startFlightPolling(bbox) {
   await poll();
   flightPollingInterval = setInterval(poll, 10_000); // Every 10s
 }
+
+// ─── AI Analysis (Groq) ───────────────────────────────────────
+/** POST /api/ai/analyze */
+app.post('/api/ai/analyze', async (req, res) => {
+  try {
+    const { entityType, query, context } = req.body ?? {};
+    if (!query) return res.status(400).json({ error: 'query required' });
+
+    const groqKey = process.env.GROQ_API_KEY;
+
+    if (groqKey) {
+      // Real Groq API (Llama3 8B — free tier)
+      const systemPrompt = `You are a tactical intelligence analyst for a real-time global monitoring system called WorldView.
+Analyze the entity data provided and return a JSON object with exactly these fields:
+- "analysis": string (2-4 sentences, professional intelligence assessment)
+- "risk": one of "low", "medium", "high", "critical"
+- "flags": array of strings (specific anomalies or concerns, max 5)
+- "recommendations": array of strings (actionable items, max 3)
+Be concise, precise, and use intelligence community terminology.`;
+
+      const apiRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${groqKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'llama3-8b-8192',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: `${query}\n\nContext data: ${JSON.stringify(context ?? {})}` },
+          ],
+          response_format: { type: 'json_object' },
+          max_tokens: 600,
+          temperature: 0.3,
+        }),
+      });
+
+      if (!apiRes.ok) {
+        const errText = await apiRes.text();
+        throw new Error(`Groq API error ${apiRes.status}: ${errText}`);
+      }
+
+      const groqData = await apiRes.json();
+      const raw = groqData.choices?.[0]?.message?.content ?? '{}';
+      const parsed = JSON.parse(raw);
+
+      return res.json({
+        analysis: parsed.analysis ?? 'Analysis complete.',
+        risk: ['low', 'medium', 'high', 'critical'].includes(parsed.risk) ? parsed.risk : 'low',
+        flags: Array.isArray(parsed.flags) ? parsed.flags : [],
+        recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
+        timestamp: new Date().toISOString(),
+        model: 'groq/llama3-8b-8192',
+      });
+    }
+
+    // ─── Fallback: rule-based analysis (no API key required) ──
+    const ctx = context ?? {};
+    const shipCount = typeof ctx.shipCount === 'number' ? ctx.shipCount : 0;
+    const flightCount = typeof ctx.flightCount === 'number' ? ctx.flightCount : 0;
+    const isGlobalQuery = entityType === 'all';
+
+    let risk = 'low';
+    const flags = [];
+    const recommendations = [];
+
+    if (isGlobalQuery) {
+      if (flightCount > 20000) {
+        flags.push(`High global air traffic density: ${flightCount} active aircraft`);
+        risk = 'medium';
+      }
+      if (shipCount > 5000) {
+        flags.push(`Elevated maritime activity: ${shipCount} AIS vessels tracked`);
+      }
+      if (shipCount > 0 && flightCount > 0) {
+        recommendations.push('Monitor Red Sea corridors for Houthi interdiction risk');
+        recommendations.push('Check GPS-denied zones for routing conflicts');
+      }
+    } else {
+      const lat = typeof ctx.latitude === 'number' ? ctx.latitude : null;
+      const lon = typeof ctx.longitude === 'number' ? ctx.longitude : null;
+
+      if (lat !== null && lon !== null) {
+        // Check proximity to conflict zones
+        if (lat > 44 && lat < 53 && lon > 22 && lon < 40) {
+          flags.push('Entity operating in or near Ukraine conflict zone');
+          risk = 'high';
+        }
+        if (lat > 30 && lat < 35 && lon > 34 && lon < 37) {
+          flags.push('Entity in active GPS jamming zone (Eastern Mediterranean)');
+          risk = 'high';
+        }
+        if (lat > 10 && lat < 20 && lon > 40 && lon < 50) {
+          flags.push('Entity in Red Sea Houthi threat corridor');
+          risk = 'critical';
+          recommendations.push('Recommend alternative routing via Cape of Good Hope');
+        }
+        if (lat > 25 && lat < 40 && lon > 44 && lon < 63) {
+          flags.push('Entity in Iran sanctions zone or Persian Gulf spoofing area');
+          risk = 'high';
+        }
+      }
+
+      recommendations.push('Verify entity AIS/transponder integrity');
+      if (flags.length === 0) {
+        flags.push('No immediate anomalies detected');
+      }
+    }
+
+    const analysisLines = [
+      `${entityType === 'all' ? 'Global' : 'Entity'} intelligence assessment completed.`,
+      flags.filter((f) => !f.includes('No immediate')).length > 0
+        ? `${flags.length} flag(s) raised requiring attention.`
+        : 'Situational picture within normal parameters.',
+      isGlobalQuery
+        ? `Tracking ${flightCount} airborne contacts and ${shipCount} surface vessels.`
+        : `Contact identified as ${ctx.type ?? 'unknown'} at ${typeof ctx.latitude === 'number' ? ctx.latitude.toFixed(2) : '?'}°, ${typeof ctx.longitude === 'number' ? ctx.longitude.toFixed(2) : '?'}°.`,
+    ];
+
+    res.json({
+      analysis: analysisLines.join(' '),
+      risk,
+      flags,
+      recommendations,
+      timestamp: new Date().toISOString(),
+      model: 'rule-based (no GROQ_API_KEY configured)',
+    });
+  } catch (err) {
+    console.error('[AI] Analysis error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // ─── Export for Vercel Serverless ──────────────────────────────
 export { app };

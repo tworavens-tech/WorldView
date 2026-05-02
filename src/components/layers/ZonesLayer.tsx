@@ -1,21 +1,28 @@
+/**
+ * ZonesLayer — renders GPS jamming zones, conflict areas, and sanctions zones.
+ *
+ * Visual design:
+ *  - GPS zones: pulsing concentric ellipses (CallbackProperty) in hot pink/magenta
+ *  - War zones: dark red polygon fill + bright red dashed polyline border
+ *  - Sanctions: amber polygon fill + dashed amber polyline border
+ */
+
 import { useEffect, useRef } from 'react';
 import {
   Cartesian3,
   Color,
-  PolygonGeometry,
-  EllipseGeometry,
-  GeometryInstance,
-  Primitive,
-  GroundPrimitive,
-  PerInstanceColorAppearance,
-  ColorGeometryInstanceAttribute,
-  LabelCollection,
+  Entity,
+  PolygonHierarchy,
+  ColorMaterialProperty,
+  PolylineDashMaterialProperty,
+  CallbackProperty,
+  HeightReference,
   LabelStyle,
   HorizontalOrigin,
   VerticalOrigin,
   NearFarScalar,
   DistanceDisplayCondition,
-  PolygonHierarchy,
+  Cartesian2,
 } from 'cesium';
 import { useCesium } from 'resium';
 import { ZONES, ZONE_COLORS, ZONE_SEVERITY_ALPHA } from '../../data/zones';
@@ -30,30 +37,22 @@ interface ZonesLayerProps {
 
 export default function ZonesLayer({ visible, showGpsBlockade, showWarZones, showSanctions }: ZonesLayerProps) {
   const { viewer } = useCesium();
-  const primitivesRef = useRef<(Primitive | GroundPrimitive)[]>([]);
-  const labelsRef = useRef<LabelCollection | null>(null);
+  const entitiesRef = useRef<Entity[]>([]);
 
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
-    const scene = viewer.scene;
 
-    // Clean up
+    // Cleanup previous
     const cleanup = () => {
-      for (const p of primitivesRef.current) {
-        if (!p.isDestroyed()) scene.primitives.remove(p);
+      for (const e of entitiesRef.current) {
+        viewer.entities.remove(e);
       }
-      primitivesRef.current = [];
-      if (labelsRef.current && !labelsRef.current.isDestroyed()) {
-        scene.primitives.remove(labelsRef.current);
-        labelsRef.current = null;
-      }
+      entitiesRef.current = [];
     };
 
     cleanup();
-
     if (!visible) return;
 
-    // Type filter
     const activeTypes = new Set<ZoneType>();
     if (showGpsBlockade) activeTypes.add('gps-blockade');
     if (showWarZones) activeTypes.add('war-zone');
@@ -62,175 +61,155 @@ export default function ZonesLayer({ visible, showGpsBlockade, showWarZones, sho
     const visibleZones = ZONES.filter((z) => activeTypes.has(z.type));
     if (visibleZones.length === 0) return;
 
-    // ─── Build geometry instances ──────────────────────────────
-    const polygonInstances: GeometryInstance[] = [];
-    const circleInstances: GeometryInstance[] = [];
+    const addEntity = (e: Entity) => {
+      viewer.entities.add(e);
+      entitiesRef.current.push(e);
+    };
 
     for (const zone of visibleZones) {
       const colors = ZONE_COLORS[zone.type];
       const alpha = ZONE_SEVERITY_ALPHA[zone.severity];
-      const fillColor = Color.fromCssColorString(colors.fill).withAlpha(alpha);
+      const fillColor = Color.fromCssColorString(colors.fill);
+      const outlineColor = Color.fromCssColorString(colors.outline);
 
-      if (zone.geometry.kind === 'polygon') {
-        const positions: Cartesian3[] = [];
+      if (zone.geometry.kind === 'circle') {
+        const { lon, lat, radiusMeters } = zone.geometry;
+        const center = Cartesian3.fromDegrees(lon, lat);
+
+        if (zone.type === 'gps-blockade') {
+          // Pulsing outer ring
+          const ringEntity = new Entity({
+            position: center,
+            ellipse: {
+              semiMajorAxis: new CallbackProperty(() => {
+                const t = Date.now() / 1200;
+                return radiusMeters * (1.04 + 0.04 * Math.sin(t));
+              }, false) as unknown as number,
+              semiMinorAxis: new CallbackProperty(() => {
+                const t = Date.now() / 1200;
+                return radiusMeters * (1.04 + 0.04 * Math.sin(t));
+              }, false) as unknown as number,
+              material: new CallbackProperty(() => {
+                const t = Date.now() / 900;
+                return fillColor.withAlpha(0.12 + 0.10 * Math.abs(Math.sin(t)));
+              }, false) as unknown as Color,
+              outline: true,
+              outlineColor: new CallbackProperty(() => {
+                const t = Date.now() / 900;
+                return outlineColor.withAlpha(0.55 + 0.35 * Math.abs(Math.sin(t)));
+              }, false) as unknown as Color,
+              outlineWidth: 2,
+              heightReference: HeightReference.CLAMP_TO_GROUND,
+            },
+          });
+          addEntity(ringEntity);
+
+          // Solid inner fill circle
+          const innerEntity = new Entity({
+            position: center,
+            ellipse: {
+              semiMajorAxis: radiusMeters * 0.85,
+              semiMinorAxis: radiusMeters * 0.85,
+              material: new ColorMaterialProperty(fillColor.withAlpha(alpha * 0.7)),
+              heightReference: HeightReference.CLAMP_TO_GROUND,
+            },
+          });
+          addEntity(innerEntity);
+
+          // Second pulsing ring (outer halo)
+          const haloEntity = new Entity({
+            position: center,
+            ellipse: {
+              semiMajorAxis: new CallbackProperty(() => {
+                const t = Date.now() / 1600;
+                return radiusMeters * (1.15 + 0.06 * Math.sin(t));
+              }, false) as unknown as number,
+              semiMinorAxis: new CallbackProperty(() => {
+                const t = Date.now() / 1600;
+                return radiusMeters * (1.15 + 0.06 * Math.sin(t));
+              }, false) as unknown as number,
+              material: new CallbackProperty(() => {
+                const t = Date.now() / 1600;
+                return fillColor.withAlpha(0.04 + 0.04 * Math.abs(Math.sin(t)));
+              }, false) as unknown as Color,
+              outline: true,
+              outlineColor: new CallbackProperty(() => {
+                const t = Date.now() / 1600;
+                return outlineColor.withAlpha(0.18 + 0.12 * Math.abs(Math.sin(t)));
+              }, false) as unknown as Color,
+              outlineWidth: 1,
+              heightReference: HeightReference.CLAMP_TO_GROUND,
+            },
+          });
+          addEntity(haloEntity);
+        } else {
+          // Non-GPS circles (unlikely but handle gracefully)
+          addEntity(new Entity({
+            position: center,
+            ellipse: {
+              semiMajorAxis: radiusMeters,
+              semiMinorAxis: radiusMeters,
+              material: new ColorMaterialProperty(fillColor.withAlpha(alpha)),
+              outline: true,
+              outlineColor: outlineColor.withAlpha(0.8),
+              outlineWidth: 2,
+              heightReference: HeightReference.CLAMP_TO_GROUND,
+            },
+          }));
+        }
+
+        // Label
+        addEntity(new Entity({
+          position: Cartesian3.fromDegrees(lon, lat),
+          label: buildLabel(zone.name, zone.type, outlineColor, fillColor),
+        }));
+
+      } else {
+        // Polygon zone (war zone / sanctions)
         const coords = zone.geometry.coords;
+        const positions: Cartesian3[] = [];
         for (let i = 0; i < coords.length; i += 2) {
           positions.push(Cartesian3.fromDegrees(coords[i], coords[i + 1]));
         }
 
-        polygonInstances.push(
-          new GeometryInstance({
-            id: zone.id,
-            geometry: new PolygonGeometry({
-              polygonHierarchy: new PolygonHierarchy(positions),
-              height: 0,
+        // Polygon fill — subtle
+        const fillEntity = new Entity({
+          polygon: {
+            hierarchy: new PolygonHierarchy(positions),
+            material: new ColorMaterialProperty(fillColor.withAlpha(alpha * 0.6)),
+            heightReference: HeightReference.CLAMP_TO_GROUND,
+            classificationType: undefined,
+          },
+        });
+        addEntity(fillEntity);
+
+        // Dashed border polyline
+        const borderPositions = [...positions, positions[0]]; // close loop
+        const borderEntity = new Entity({
+          polyline: {
+            positions: borderPositions,
+            width: zone.severity === 'critical' ? 2.5 : zone.severity === 'high' ? 2 : 1.5,
+            material: new PolylineDashMaterialProperty({
+              color: outlineColor.withAlpha(0.9),
+              dashLength: zone.type === 'sanctions' ? 20 : 12,
+              dashPattern: zone.type === 'sanctions' ? 0xFF00 : 0xFFF0,
             }),
-            attributes: {
-              color: ColorGeometryInstanceAttribute.fromColor(fillColor),
-            },
-          }),
-        );
-      } else {
-        circleInstances.push(
-          new GeometryInstance({
-            id: zone.id,
-            geometry: new EllipseGeometry({
-              center: Cartesian3.fromDegrees(zone.geometry.lon, zone.geometry.lat),
-              semiMajorAxis: zone.geometry.radiusMeters,
-              semiMinorAxis: zone.geometry.radiusMeters,
-              height: 0,
-            }),
-            attributes: {
-              color: ColorGeometryInstanceAttribute.fromColor(fillColor),
-            },
-          }),
-        );
-      }
-    }
+            clampToGround: true,
+          },
+        });
+        addEntity(borderEntity);
 
-    const appearance = new PerInstanceColorAppearance({
-      flat: true,
-      translucent: true,
-    });
-
-    if (polygonInstances.length > 0) {
-      const prim = new GroundPrimitive({
-        geometryInstances: polygonInstances,
-        appearance,
-        asynchronous: false,
-      });
-      scene.primitives.add(prim);
-      primitivesRef.current.push(prim);
-    }
-
-    if (circleInstances.length > 0) {
-      const prim = new GroundPrimitive({
-        geometryInstances: circleInstances,
-        appearance,
-        asynchronous: false,
-      });
-      scene.primitives.add(prim);
-      primitivesRef.current.push(prim);
-    }
-
-    // ─── Labels ───────────────────────────────────────────────
-    const labels = new LabelCollection();
-    scene.primitives.add(labels);
-    labelsRef.current = labels;
-
-    for (const zone of visibleZones) {
-      const colors = ZONE_COLORS[zone.type];
-      const outlineColor = Color.fromCssColorString(colors.outline).withAlpha(0.9);
-
-      let lon: number;
-      let lat: number;
-
-      if (zone.geometry.kind === 'circle') {
-        lon = zone.geometry.lon;
-        lat = zone.geometry.lat;
-      } else {
-        // Centroid approximation from coords
-        const coords = zone.geometry.coords;
-        let sumLon = 0;
-        let sumLat = 0;
-        let count = 0;
+        // Centroid label
+        let sumLon = 0, sumLat = 0, count = 0;
         for (let i = 0; i < coords.length; i += 2) {
           sumLon += coords[i];
           sumLat += coords[i + 1];
           count++;
         }
-        lon = sumLon / count;
-        lat = sumLat / count;
-      }
-
-      labels.add({
-        position: Cartesian3.fromDegrees(lon, lat, 5000),
-        text: zone.name,
-        font: '11px monospace',
-        style: LabelStyle.FILL_AND_OUTLINE,
-        fillColor: outlineColor,
-        outlineColor: Color.BLACK,
-        outlineWidth: 2,
-        horizontalOrigin: HorizontalOrigin.CENTER,
-        verticalOrigin: VerticalOrigin.CENTER,
-        scaleByDistance: new NearFarScalar(1_500_000, 1.0, 8_000_000, 0.5),
-        distanceDisplayCondition: new DistanceDisplayCondition(0, 6_000_000),
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-      });
-
-      // Type badge below name
-      const typeLabel = zone.type === 'gps-blockade' ? '⚡ GPS DENIED'
-        : zone.type === 'war-zone' ? '⚔ CONFLICT ZONE'
-        : '🚫 SANCTIONED';
-
-      labels.add({
-        position: Cartesian3.fromDegrees(lon, lat - 0.5, 5000),
-        text: typeLabel,
-        font: '9px monospace',
-        style: LabelStyle.FILL_AND_OUTLINE,
-        fillColor: Color.fromCssColorString(colors.fill).withAlpha(1.0),
-        outlineColor: Color.BLACK,
-        outlineWidth: 2,
-        horizontalOrigin: HorizontalOrigin.CENTER,
-        verticalOrigin: VerticalOrigin.CENTER,
-        scaleByDistance: new NearFarScalar(1_500_000, 0.9, 6_000_000, 0.4),
-        distanceDisplayCondition: new DistanceDisplayCondition(0, 4_000_000),
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-      });
-    }
-
-    // Draw outline circles for GPS jamming (animated-style pulsing via setInterval is complex;
-    // instead we use a second slightly-larger circle with higher transparency)
-    if (showGpsBlockade) {
-      const outlineInstances: GeometryInstance[] = [];
-      for (const zone of ZONES.filter((z) => z.type === 'gps-blockade')) {
-        if (!activeTypes.has('gps-blockade')) break;
-        if (zone.geometry.kind !== 'circle') continue;
-        const outlineColor = Color.fromCssColorString(ZONE_COLORS['gps-blockade'].outline).withAlpha(0.55);
-        outlineInstances.push(
-          new GeometryInstance({
-            id: `${zone.id}-ring`,
-            geometry: new EllipseGeometry({
-              center: Cartesian3.fromDegrees(zone.geometry.lon, zone.geometry.lat),
-              semiMajorAxis: zone.geometry.radiusMeters * 1.05,
-              semiMinorAxis: zone.geometry.radiusMeters * 1.05,
-              height: 500,
-            }),
-            attributes: {
-              color: ColorGeometryInstanceAttribute.fromColor(outlineColor),
-            },
-          }),
-        );
-      }
-
-      if (outlineInstances.length > 0) {
-        const ring = new Primitive({
-          geometryInstances: outlineInstances,
-          appearance: new PerInstanceColorAppearance({ flat: true, translucent: true }),
-          asynchronous: false,
-        });
-        scene.primitives.add(ring);
-        primitivesRef.current.push(ring);
+        addEntity(new Entity({
+          position: Cartesian3.fromDegrees(sumLon / count, sumLat / count),
+          label: buildLabel(zone.name, zone.type, outlineColor, fillColor),
+        }));
       }
     }
 
@@ -240,3 +219,33 @@ export default function ZonesLayer({ visible, showGpsBlockade, showWarZones, sho
   return null;
 }
 
+function buildLabel(
+  name: string,
+  type: ZoneType,
+  outlineColor: Color,
+  fillColor: Color,
+) {
+  const badge =
+    type === 'gps-blockade' ? '⚡ GPS DENIED'
+    : type === 'war-zone' ? '⚔ CONFLICT ZONE'
+    : '⊘ SANCTIONED';
+
+  return {
+    text: `${badge}\n${name}`,
+    font: '11px monospace',
+    style: LabelStyle.FILL_AND_OUTLINE,
+    fillColor: outlineColor.withAlpha(1),
+    outlineColor: Color.BLACK,
+    outlineWidth: 3,
+    horizontalOrigin: HorizontalOrigin.CENTER,
+    verticalOrigin: VerticalOrigin.CENTER,
+    pixelOffset: new Cartesian2(0, 0),
+    scaleByDistance: new NearFarScalar(800_000, 1.0, 7_000_000, 0.4),
+    distanceDisplayCondition: new DistanceDisplayCondition(0, 5_500_000),
+    disableDepthTestDistance: Number.POSITIVE_INFINITY,
+    eyeOffset: new Cartesian3(0, 0, -10_000),
+    backgroundColor: fillColor.withAlpha(0.55),
+    showBackground: true,
+    backgroundPadding: new Cartesian2(6, 4),
+  };
+}

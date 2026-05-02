@@ -10,6 +10,7 @@ import CCTVLayer from './components/layers/CCTVLayer';
 import ShipLayer from './components/layers/ShipLayer';
 import ZonesLayer from './components/layers/ZonesLayer';
 import HeatmapLayer from './components/layers/HeatmapLayer';
+import MilitaryLayer from './components/layers/MilitaryLayer';
 import type { AltitudeBand } from './components/layers/FlightLayer';
 import type { SatelliteCategory } from './components/layers/SatelliteLayer';
 import OperationsPanel from './components/ui/OperationsPanel';
@@ -29,6 +30,8 @@ import { useFlightsLive } from './hooks/useFlightsLive';
 import { useTraffic } from './hooks/useTraffic';
 import { useCameras } from './hooks/useCameras';
 import { useShips } from './hooks/useShips';
+import { useMilitary } from './hooks/useMilitary';
+import { useIntelAI } from './hooks/useIntelAI';
 import { useGeolocation } from './hooks/useGeolocation';
 import { useIsMobile } from './hooks/useIsMobile';
 import { useAudio } from './hooks/useAudio';
@@ -99,6 +102,7 @@ function App() {
     ships: false,
     zones: true,
     heatmap: false,
+    military: true,
   });
 
   // State: zone sub-filters
@@ -196,6 +200,7 @@ function App() {
     camera.altitude,
   );
   const { ships, feedItems: shipFeedItems, isLoading: shipsLoading } = useShips(layers.ships);
+  const { military, feedItems: milFeedItems, isLoading: milLoading } = useMilitary(layers.military);
   const {
     cameras: cctvCameras,
     feedItems: cctvFeedItems,
@@ -274,8 +279,21 @@ function App() {
     return [...globalOnly, ...enrichedLive];
   }, [flightsGlobal, flightsLive]);
 
+  // AI live alert feed
+  const [aiFeedItems, setAiFeedItems] = useState<IntelFeedItem[]>([]);
+  const handleAiAlert = useCallback((item: IntelFeedItem) => {
+    setAiFeedItems((prev) => [item, ...prev].slice(0, 50));
+  }, []);
+  useIntelAI({
+    flights,
+    ships,
+    enabled: layers.zones, // runs when zone layer is active
+    intervalMs: 90_000,
+    onAlert: handleAiAlert,
+  });
+
   // Combine intel feed items
-  const allFeedItems: IntelFeedItem[] = [...fltFeedItems, ...satFeedItems, ...eqFeedItems, ...cctvFeedItems, ...shipFeedItems];
+  const allFeedItems: IntelFeedItem[] = [...aiFeedItems, ...milFeedItems, ...fltFeedItems, ...satFeedItems, ...eqFeedItems, ...cctvFeedItems, ...shipFeedItems];
 
   // Handlers
   const handleCameraChange = useCallback(
@@ -293,7 +311,7 @@ function App() {
     []
   );
 
-  const handleLayerToggle = useCallback((layer: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap') => {
+  const handleLayerToggle = useCallback((layer: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap' | 'military') => {
     setLayers((prev) => {
       const next = !prev[layer];
       audio.play(next ? 'toggleOn' : 'toggleOff');
@@ -438,6 +456,11 @@ function App() {
           visible={layers.ships}
           isTracking={!!trackedEntity}
         />
+        <MilitaryLayer
+          military={military}
+          visible={layers.military}
+          isTracking={!!trackedEntity}
+        />
         <ZonesLayer
           visible={layers.zones}
           showGpsBlockade={zoneFilters.gpsBlockade}
@@ -460,7 +483,7 @@ function App() {
         shaderMode={shaderMode}
         onShaderChange={(mode) => { audio.play('shaderSwitch'); setShaderMode(mode); }}
         layers={layers}
-        layerLoading={{ ships: shipsLoading }}
+        layerLoading={{ ships: shipsLoading, military: milLoading }}
         onLayerToggle={handleLayerToggle}
         mapTiles={mapTiles}
         onMapTilesChange={(t) => { audio.play('click'); setMapTiles(t); }}

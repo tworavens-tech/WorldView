@@ -17,10 +17,11 @@ interface OperationsPanelProps {
     ships: boolean;
     zones: boolean;
     heatmap: boolean;
+    military: boolean;
   };
-  onLayerToggle: (layer: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap') => void;
+  onLayerToggle: (layer: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap' | 'military') => void;
   /** Optional per-layer loading state */
-  layerLoading?: Partial<Record<'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap', boolean>>;
+  layerLoading?: Partial<Record<'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap' | 'military', boolean>>;
   mapTiles: 'google' | 'osm';
   onMapTilesChange: (tile: 'google' | 'osm') => void;
   showPaths: boolean;
@@ -50,8 +51,9 @@ const SHADER_OPTIONS: { value: ShaderMode; label: string; colour: string }[] = [
   { value: 'flir', label: 'FLIR', colour: 'text-wv-amber' },
 ];
 
-const LAYER_OPTIONS: { key: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap'; label: string; icon: string }[] = [
+const LAYER_OPTIONS: { key: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap' | 'military'; label: string; icon: string }[] = [
   { key: 'flights', label: 'LIVE FLIGHTS', icon: '✈' },
+  { key: 'military', label: 'MILITARY', icon: '⚔' },
   { key: 'satellites', label: 'SATELLITES', icon: '🛰' },
   { key: 'earthquakes', label: 'SEISMIC', icon: '🌍' },
   { key: 'traffic', label: 'STREET TRAFFIC', icon: '🚗' },

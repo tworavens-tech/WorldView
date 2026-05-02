@@ -896,6 +896,224 @@ app.get('/api/ships', async (req, res) => {
   }
 });
 
+// ─── Military Aircraft (ADSB Exchange + hex filtering) ────────
+
+/** Military ICAO24 hex ranges (parsed as [start, end] integers) */
+const MILITARY_HEX_RANGES = [
+  [0xAE0000, 0xAFFFFF], // US military
+  [0x430000, 0x44FFFF], // UK RAF/RN
+  [0x3C4000, 0x3C8FFF], // Germany Luftwaffe
+  [0x396000, 0x3A8FFF], // France Armée de l'Air
+  [0x0A0000, 0x0FFFFF], // Russia VKS
+  [0x780000, 0x7BFFFF], // China PLAAF
+  [0x7C0000, 0x7C3FFF], // Australia RAAF
+  [0xC00000, 0xC3FFFF], // Canada RCAF
+  [0x300000, 0x31FFFF], // Italy AMI
+  [0x468000, 0x46FFFF], // Israel IAF
+  [0x710000, 0x71FFFF], // Saudi Arabia RSAF
+  [0x800000, 0x83FFFF], // India IAF
+  [0x840000, 0x87FFFF], // Japan JASDF
+  [0x718000, 0x71FFFF], // South Korea ROKAF
+  [0x4B8000, 0x4BFFFF], // Turkey TuAF
+  [0x488000, 0x48FFFF], // Poland PAF
+  [0x480000, 0x487FFF], // Netherlands RNLAF
+  [0x340000, 0x34FFFF], // Spain EdA
+  [0x4A0000, 0x4AFFFF], // Sweden SwAF
+  [0x470000, 0x477FFF], // Norway RNoAF
+  [0x730000, 0x737FFF], // Iran IRIAF
+  [0x760000, 0x76FFFF], // Pakistan PAF
+];
+
+function isMilitaryHex(icao24) {
+  if (!icao24 || icao24.length < 4) return false;
+  const code = parseInt(icao24, 16);
+  if (isNaN(code)) return false;
+  return MILITARY_HEX_RANGES.some(([s, e]) => code >= s && code <= e);
+}
+
+const MILITARY_SQUAWKS = new Set(['7777', '7400']);
+const MILITARY_CALLSIGN_RE = /^(RCH|CNV|VV|DUKE|HOMER|NATO|SPAR|VENUS|REACH|TOPGUN|JOLLY|PEDRO|USAF|USMC|USN|ARMY)\d/i;
+
+function classifyMilitary(flight) {
+  if (isMilitaryHex(flight.icao24)) return 'hex';
+  if (MILITARY_SQUAWKS.has(flight.squawk)) return 'squawk';
+  if (flight.callsign && MILITARY_CALLSIGN_RE.test(flight.callsign)) return 'callsign';
+  return null;
+}
+
+/**
+ * GET /api/military — returns military aircraft from:
+ *   1. ADSB Exchange military API (if ADSBEXCHANGE_RAPIDAPI_KEY set)
+ *   2. Filtered from global flight data by ICAO hex ranges (always available)
+ */
+app.get('/api/military', async (_req, res) => {
+  try {
+    const cacheKey = 'military-aircraft';
+    const cached = cache.get(cacheKey);
+    if (cached) return res.json(cached);
+
+    let military = [];
+    const rapidKey = process.env.ADSBEXCHANGE_RAPIDAPI_KEY;
+
+    if (rapidKey) {
+      // ADSB Exchange RapidAPI — dedicated military filter
+      try {
+        const adsbRes = await fetch('https://adsbexchange-com1.p.rapidapi.com/v2/mil/', {
+          headers: {
+            'X-RapidAPI-Key': rapidKey,
+            'X-RapidAPI-Host': 'adsbexchange-com1.p.rapidapi.com',
+          },
+        });
+        if (adsbRes.ok) {
+          const data = await adsbRes.json();
+          military = (data.ac || [])
+            .filter((a) => a.lat && a.lon)
+            .map((a) => ({
+              icao24: (a.hex || '').toLowerCase(),
+              callsign: (a.flight || '').trim(),
+              registration: a.r || '',
+              aircraftType: a.t || '',
+              description: a.desc || '',
+              country: a.cou || '',
+              latitude: parseFloat(a.lat),
+              longitude: parseFloat(a.lon),
+              altitude: a.alt_baro != null ? a.alt_baro * 0.3048 : 0,
+              altitudeFeet: a.alt_baro || 0,
+              heading: a.track ?? null,
+              velocity: a.gs != null ? a.gs * 0.514444 : null,
+              velocityKnots: a.gs ?? null,
+              squawk: a.squawk || '',
+              military: true,
+              militarySource: 'adsbexchange',
+            }));
+          console.log(`[MIL] ADSB Exchange: ${military.length} military aircraft`);
+        }
+      } catch (err) {
+        console.warn('[MIL] ADSB Exchange failed:', err.message);
+      }
+    }
+
+    // Always supplement with hex-filtered global data
+    const globalFlights = cache.get('flights-global') || [];
+    for (const f of globalFlights) {
+      const reason = classifyMilitary(f);
+      if (reason && !military.find((m) => m.icao24 === f.icao24)) {
+        military.push({ ...f, military: true, militarySource: reason });
+      }
+    }
+
+    console.log(`[MIL] Total military aircraft: ${military.length}`);
+    cache.set(cacheKey, military, 25); // 25s cache (faster refresh for military)
+    res.json(military);
+  } catch (err) {
+    console.error('[MIL] Error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /api/ships/regional?region=mideast|asia|redsea|hormuz
+ * Fetches AIS data for specific high-interest regions via AISStream
+ */
+app.get('/api/ships/regional', async (req, res) => {
+  const region = req.query.region || 'mideast';
+  const cacheKey = `ships-regional-${region}`;
+  const cached = cache.get(cacheKey);
+  if (cached) return res.json(cached);
+
+  // Bounding boxes: [minLon, minLat, maxLon, maxLat]
+  const REGION_BBOXES = {
+    mideast:  [[20, 10, 65, 35]],  // Middle East + Arabian Sea
+    redsea:   [[32, 10, 45, 30]],  // Red Sea + Suez
+    hormuz:   [[52, 22, 60, 28]],  // Strait of Hormuz + Persian Gulf
+    asia:     [[95, -10, 145, 45]], // SE Asia + South China Sea + Japan
+    malacca:  [[98, 0, 108, 8]],   // Strait of Malacca
+    taiwan:   [[118, 22, 127, 27]], // Taiwan Strait
+  };
+
+  const bboxes = REGION_BBOXES[region] ?? REGION_BBOXES['mideast'];
+  const apiKey = process.env.AISSTREAM_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: 'AISSTREAM_API_KEY not configured' });
+
+  try {
+    const vessels = await collectAISBurstRegional(apiKey, bboxes, 25000);
+    console.log(`[SHIPS/regional] ${region}: ${vessels.length} vessels`);
+    cache.set(cacheKey, vessels, 45);
+    res.json(vessels);
+  } catch (err) {
+    console.error('[SHIPS/regional] Error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/** Targeted AIS burst for specific bounding boxes */
+async function collectAISBurstRegional(apiKey, bboxes, timeoutMs = 25000) {
+  const { WebSocket: WSClass } = await import('ws');
+  return new Promise((resolve) => {
+    const vessels = new Map();
+    let ws;
+    let done = false;
+
+    const finish = () => {
+      if (done) return;
+      done = true;
+      try { ws?.close(); } catch (_) {}
+      resolve([...vessels.values()]);
+    };
+
+    const timer = setTimeout(finish, timeoutMs);
+
+    try {
+      ws = new WSClass('wss://stream.aisstream.io/v0/stream');
+      ws.on('open', () => {
+        ws.send(JSON.stringify({
+          APIKey: apiKey,
+          BoundingBoxes: bboxes.map(([minLon, minLat, maxLon, maxLat]) => [
+            [minLat, minLon], [maxLat, maxLon],
+          ]),
+          FilterMessageTypes: ['PositionReport', 'ShipStaticData'],
+        }));
+      });
+
+      ws.on('message', (raw) => {
+        try {
+          const msg = JSON.parse(raw.toString());
+          const mmsi = String(msg?.MetaData?.MMSI || '');
+          if (!mmsi) return;
+          const lat = msg?.MetaData?.latitude;
+          const lon = msg?.MetaData?.longitude;
+          if (!lat || !lon) return;
+
+          if (!vessels.has(mmsi)) {
+            vessels.set(mmsi, {
+              mmsi,
+              name: msg?.MetaData?.ShipName?.trim() || '',
+              latitude: lat,
+              longitude: lon,
+              heading: msg?.Message?.PositionReport?.TrueHeading ?? null,
+              cog: msg?.Message?.PositionReport?.Cog ?? null,
+              sog: msg?.Message?.PositionReport?.Sog ?? 0,
+              navStatus: msg?.Message?.PositionReport?.NavigationalStatus ?? 15,
+              shipType: msg?.Message?.ShipStaticData?.Type ?? 0,
+              destination: msg?.Message?.ShipStaticData?.Destination?.trim() || null,
+              callSign: msg?.Message?.ShipStaticData?.CallSign?.trim() || null,
+              country: null,
+              countryCode: null,
+              timestamp: new Date().toISOString(),
+            });
+          }
+        } catch (_) {}
+      });
+
+      ws.on('error', finish);
+      ws.on('close', () => { clearTimeout(timer); finish(); });
+    } catch (err) {
+      clearTimeout(timer);
+      resolve([]);
+    }
+  });
+}
+
 /** Health check */
 app.get('/api/health', (_req, res) => {
   res.json({

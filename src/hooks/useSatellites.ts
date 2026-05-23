@@ -20,7 +20,7 @@ export interface SatellitePosition {
 }
 
 // Fetch via our backend proxy to avoid CelesTrak 403 on direct browser requests
-const SATELLITES_URL = '/api/satellites?group=stations';
+const SATELLITES_URL = '/api/satellites';
 const POLL_INTERVAL = 2 * 60 * 60 * 1000; // 2 hours
 const POSITION_INTERVAL = 2000;  // Update positions every 2 seconds
 const ORBIT_INTERVAL = 30_000;   // Recompute orbit paths every 30 seconds
@@ -91,7 +91,7 @@ export function useSatellites(enabled: boolean) {
             id: `sat-load-${Date.now()}`,
             time: new Date().toISOString().slice(11, 19),
             type: 'satellite',
-            message: `${tleEntries.length} station satellites tracked`,
+            message: `${tleEntries.length} satellites tracked (GPS/Galileo/GLONASS/Military/Weather)`,
           },
         ]);
 

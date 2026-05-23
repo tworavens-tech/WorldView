@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { CameraFeed, CameraApiResponse, CameraCountry } from '../types/camera';
 import type { IntelFeedItem } from '../components/ui/IntelFeed';
 
@@ -10,9 +10,22 @@ const COUNTRY_META: Record<string, { name: string; flag: string }> = {
   GB: { name: 'United Kingdom', flag: '🇬🇧' },
   US: { name: 'United States', flag: '🇺🇸' },
   AU: { name: 'Australia', flag: '🇦🇺' },
+  SG: { name: 'Singapore', flag: '🇸🇬' },
+  DE: { name: 'Germany', flag: '🇩🇪' },
+  FR: { name: 'France', flag: '🇫🇷' },
+  IT: { name: 'Italy', flag: '🇮🇹' },
+  ES: { name: 'Spain', flag: '🇪🇸' },
   JP: { name: 'Japan', flag: '🇯🇵' },
   KR: { name: 'South Korea', flag: '🇰🇷' },
+  CA: { name: 'Canada', flag: '🇨🇦' },
+  NL: { name: 'Netherlands', flag: '🇳🇱' },
+  CH: { name: 'Switzerland', flag: '🇨🇭' },
+  AT: { name: 'Austria', flag: '🇦🇹' },
+  NO: { name: 'Norway', flag: '🇳🇴' },
   SE: { name: 'Sweden', flag: '🇸🇪' },
+  FI: { name: 'Finland', flag: '🇫🇮' },
+  TW: { name: 'Taiwan', flag: '🇹🇼' },
+  NZ: { name: 'New Zealand', flag: '🇳🇿' },
 };
 
 export function useCameras(enabled: boolean, countryFilter: string = 'ALL') {
@@ -91,10 +104,52 @@ export function useCameras(enabled: boolean, countryFilter: string = 'ALL') {
     }));
   }, [cameras]);
 
-  const totalOnline = useMemo(() => cameras.filter((c) => c.available !== false).length, [cameras]);
+  // Drone camera: poll stream status every 5s, inject as first camera when active
+  const [droneCam, setDroneCam] = useState<CameraFeed | null>(null);
+  const droneTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    if (!enabled) { setDroneCam(null); return; }
+    const poll = async () => {
+      try {
+        const [streamRes, statusRes] = await Promise.all([
+          fetch('/api/drone/stream').then((r) => r.json()).catch(() => ({ active: false })),
+          fetch('/api/drone/status').then((r) => r.json()).catch(() => null),
+        ]);
+        if (streamRes.active) {
+          setDroneCam({
+            id: 'drone-dji',
+            name: 'DJI Mini 4 Pro — LIVE',
+            source: 'dji',
+            country: 'DE',
+            countryName: 'Drone',
+            region: statusRes?.lat ? `${statusRes.lat.toFixed(4)}°, ${statusRes.lon.toFixed(4)}°` : 'UAV',
+            latitude: statusRes?.lat ?? 0,
+            longitude: statusRes?.lon ?? 0,
+            imageUrl: '',
+            videoUrl: '/hls/live/dji/index.m3u8',
+            available: true,
+            lastUpdated: new Date().toISOString(),
+          });
+        } else {
+          setDroneCam(null);
+        }
+      } catch { setDroneCam(null); }
+    };
+    poll();
+    droneTimerRef.current = setInterval(poll, 5000);
+    return () => { if (droneTimerRef.current) clearInterval(droneTimerRef.current); };
+  }, [enabled]);
+
+  const allCameras = useMemo(
+    () => droneCam ? [droneCam, ...cameras] : cameras,
+    [droneCam, cameras],
+  );
+
+  const totalOnline = useMemo(() => allCameras.filter((c) => c.available !== false).length, [allCameras]);
 
   return {
-    cameras,
+    cameras: allCameras,
     feedItems,
     isLoading,
     error,

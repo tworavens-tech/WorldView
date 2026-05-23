@@ -25,8 +25,9 @@ function isHelperEntity(name: string | undefined): boolean {
 
 export interface TrackedEntityInfo {
   name: string;
-  entityType: 'satellite' | 'aircraft' | 'ship' | 'earthquake' | 'cctv' | 'unknown';
+  entityType: 'satellite' | 'aircraft' | 'ship' | 'military' | 'earthquake' | 'cctv' | 'unknown';
   description: string;
+  rawData?: any;
 }
 
 /** Duck-type check: is this a CCTV CameraFeed object stored as billboard id? */
@@ -36,9 +37,23 @@ function isCameraFeed(obj: unknown): obj is { id: string; name: string; latitude
   return typeof o.latitude === 'number' && typeof o.longitude === 'number' && typeof o.source === 'string' && typeof o.name === 'string';
 }
 
+/** Check if a picked primitive id is a military marker object */
+function isMilitaryId(obj: unknown): obj is { type: 'military'; icao24: string } {
+  if (!obj || typeof obj !== 'object') return false;
+  return (obj as any).type === 'military';
+}
+
+function isShipId(obj: unknown): obj is { type: 'ship'; mmsi: string } {
+  if (!obj || typeof obj !== 'object') return false;
+  return (obj as any).type === 'ship';
+}
+
 interface EntityClickHandlerProps {
   onTrackEntity?: (info: TrackedEntityInfo | null) => void;
   onCctvClick?: (cameraData: any) => void;
+  onZoneClick?: (zoneId: string) => void;
+  onMilitaryClick?: (icao24: string, x: number, y: number) => void;
+  onShipClick?: (mmsi: string, x: number, y: number) => void;
 }
 
 /**
@@ -46,13 +61,19 @@ interface EntityClickHandlerProps {
  * - Click entity → zoom in and lock camera to track it
  * - Click empty space / ESC → unlock but keep current camera position
  */
-export default function EntityClickHandler({ onTrackEntity, onCctvClick }: EntityClickHandlerProps) {
+export default function EntityClickHandler({ onTrackEntity, onCctvClick, onZoneClick, onMilitaryClick, onShipClick }: EntityClickHandlerProps) {
   const { viewer } = useCesium();
   const isTrackingRef = useRef(false);
   const onTrackEntityRef = useRef(onTrackEntity);
   onTrackEntityRef.current = onTrackEntity;
   const onCctvClickRef = useRef(onCctvClick);
   onCctvClickRef.current = onCctvClick;
+  const onZoneClickRef = useRef(onZoneClick);
+  onZoneClickRef.current = onZoneClick;
+  const onMilitaryClickRef = useRef(onMilitaryClick);
+  onMilitaryClickRef.current = onMilitaryClick;
+  const onShipClickRef = useRef(onShipClick);
+  onShipClickRef.current = onShipClick;
 
   /** Unlock tracking without moving the camera */
   const unlock = useCallback(() => {
@@ -75,16 +96,11 @@ export default function EntityClickHandler({ onTrackEntity, onCctvClick }: Entit
       const pickedList = viewer.scene.drillPick(movement.position, 10);
 
       // Find the first real data entity in the pick list.
-      // Primitives from PointPrimitiveCollection/LabelCollection set `id` to a
-      // backing CesiumEntity, so picked.id instanceof CesiumEntity works for both
-      // Entity-based layers and primitive-based layers.
       let entity: CesiumEntity | null = null;
       for (const picked of pickedList) {
         if (defined(picked?.id) && picked.id instanceof CesiumEntity) {
           const candidate = picked.id as CesiumEntity;
           if (isHelperEntity(candidate.name)) continue;
-          // Accept any entity with a position (backing entities from primitive layers
-          // have only position + description — no point/billboard/label graphics)
           if (candidate.position) {
             entity = candidate;
             break;
@@ -104,12 +120,41 @@ export default function EntityClickHandler({ onTrackEntity, onCctvClick }: Entit
         }
       }
 
+      // --- Check for zone entity (named zone:<id>) ---
+      if (entity && entity.name?.startsWith('zone:')) {
+        const zoneId = entity.name.slice(5);
+        onZoneClickRef.current?.(zoneId);
+        return;
+      }
+
       // --- Check for CCTV billboard pick (stored CameraFeed as id) ---
       if (!entity) {
         const allPicks = singlePick ? [...pickedList, singlePick] : pickedList;
         for (const picked of allPicks) {
           if (isCameraFeed(picked?.id)) {
             onCctvClickRef.current?.(picked.id);
+            return;
+          }
+        }
+      }
+
+      // --- Check for military billboard pick ---
+      if (!entity) {
+        const allPicks = singlePick ? [...pickedList, singlePick] : pickedList;
+        for (const picked of allPicks) {
+          if (isMilitaryId(picked?.id)) {
+            onMilitaryClickRef.current?.(picked.id.icao24, movement.position.x, movement.position.y);
+            return;
+          }
+        }
+      }
+
+      // --- Check for ship billboard pick ---
+      if (!entity) {
+        const allPicks = singlePick ? [...pickedList, singlePick] : pickedList;
+        for (const picked of allPicks) {
+          if (isShipId(picked?.id)) {
+            onShipClickRef.current?.(picked.id.mmsi, movement.position.x, movement.position.y);
             return;
           }
         }
@@ -133,24 +178,25 @@ export default function EntityClickHandler({ onTrackEntity, onCctvClick }: Entit
           : '',
       };
 
-      // Set a sensible viewFrom offset so the camera arrives at a useful distance
+      // Set a sensible viewFrom offset
       const offset = entityType === 'satellite'
-        ? new Cartesian3(0, -500_000, 500_000)    // ~700 km offset for satellites
+        ? new Cartesian3(0, -500_000, 500_000)
         : entityType === 'aircraft'
-          ? new Cartesian3(0, -30_000, 30_000)     // ~42 km for aircraft
+          ? new Cartesian3(0, -30_000, 30_000)
           : entityType === 'ship'
-            ? new Cartesian3(0, -1_200, 2_100)     // ~2.4 km offset for ships (close overhead)
-            : new Cartesian3(0, -200_000, 200_000);  // ~280 km for earthquakes/other
+            ? new Cartesian3(0, -1_200, 2_100)
+            : entityType === 'military'
+              ? new Cartesian3(0, -15_000, 15_000)
+              : new Cartesian3(0, -200_000, 200_000);
 
       entity.viewFrom = offset as any;
 
-      // Use Cesium's built-in entity tracking — camera flies to entity and follows it
       viewer.trackedEntity = entity;
       isTrackingRef.current = true;
       onTrackEntityRef.current?.(info);
     }, ScreenSpaceEventType.LEFT_CLICK);
 
-    // --- ESC key → unlock tracking, keep current view ---
+    // --- ESC key → unlock tracking ---
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && (isTrackingRef.current || viewer?.trackedEntity)) {
         unlock();

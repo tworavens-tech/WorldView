@@ -1,17 +1,53 @@
 {
-  "name": "WORLDVIEW",
+  "name": "WORLDVIEW — Tactical Intelligence",
   "short_name": "WORLDVIEW",
-  "description": "Real-Time Global Tactical Intelligence Platform",
+  "description": "Real-Time Global Tactical Intelligence Platform — Live flights, satellites, earthquakes, ships and conflict zones on a 3D globe.",
   "start_url": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#0A0A0A",
   "theme_color": "#0A0A0A",
+  "orientation": "any",
+  "scope": "/",
+  "lang": "de",
+  "categories": ["utilities", "navigation"],
   "icons": [
     {
       "src": "/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
-  ]
+  ],
+  "shortcuts": [
+    {
+      "name": "Live Flights",
+      "short_name": "Flights",
+      "description": "27.000+ Flugzeuge live",
+      "url": "/?layer=flights",
+      "icons": [{ "src": "/favicon.svg", "sizes": "any" }]
+    },
+    {
+      "name": "Satellites",
+      "short_name": "Sats",
+      "description": "Satelliten-Tracking live",
+      "url": "/?layer=satellites",
+      "icons": [{ "src": "/favicon.svg", "sizes": "any" }]
+    },
+    {
+      "name": "AI Chat",
+      "short_name": "AI",
+      "description": "WorldView KI-Assistent",
+      "url": "/?chat=open",
+      "icons": [{ "src": "/favicon.svg", "sizes": "any" }]
+    }
+  ],
+  "prefer_related_applications": false,
+  "related_applications": []
 }

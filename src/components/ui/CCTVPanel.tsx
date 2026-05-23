@@ -1,4 +1,5 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import Hls from 'hls.js';
 import type { CameraFeed, CameraCountry } from '../../types/camera';
 import MobileModal from './MobileModal';
 
@@ -91,12 +92,33 @@ export default function CCTVPanel({
   const [visible, setVisible] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [previewImgError, setPreviewImgError] = useState(false);
+  const hlsVideoRef = useRef<HTMLVideoElement>(null);
+  const hlsRef = useRef<Hls | null>(null);
 
   // Derive selected camera from prop (single source of truth in App)
   const selectedCamera = useMemo(
     () => cameras.find((c) => c.id === selectedCameraId) ?? null,
     [cameras, selectedCameraId],
   );
+
+  // HLS player for drone feed
+  useEffect(() => {
+    const video = hlsVideoRef.current;
+    const src = selectedCamera?.videoUrl;
+    if (!video || !src) return;
+
+    if (Hls.isSupported()) {
+      const hls = new Hls({ lowLatencyMode: true });
+      hls.loadSource(src);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => { video.play().catch(() => {}); });
+      hlsRef.current = hls;
+      return () => { hls.destroy(); hlsRef.current = null; };
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = src;
+      video.play().catch(() => {});
+    }
+  }, [selectedCamera?.videoUrl]);
 
   const handleSelectCamera = useCallback((cam: CameraFeed) => {
     onSelectCamera(cam.id === selectedCameraId ? null : cam);
@@ -176,7 +198,21 @@ export default function CCTVPanel({
             <div className="px-3 py-2 border-b border-wv-border shrink-0">
               <div className="rounded overflow-hidden border border-wv-cyan/30">
                 <div className="aspect-video bg-wv-dark relative">
-                  {previewImgError ? (
+                  {selectedCamera.source === 'dji' ? (
+                    <>
+                      <video
+                        ref={hlsVideoRef}
+                        className="w-full h-full object-cover"
+                        muted
+                        playsInline
+                        autoPlay
+                      />
+                      <div className="absolute top-1 left-1 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/70">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                        <span className="text-[7px] text-red-400 font-bold tracking-widest">LIVE</span>
+                      </div>
+                    </>
+                  ) : previewImgError ? (
                     <div className="absolute inset-0 flex flex-col items-center justify-center text-wv-muted">
                       <span className="text-[12px] font-bold tracking-wider">SIGNAL LOST</span>
                       <span className="text-[9px] mt-1">CAMERA OFFLINE OR UNREACHABLE</span>

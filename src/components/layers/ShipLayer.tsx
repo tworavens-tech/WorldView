@@ -305,7 +305,7 @@ export default function ShipLayer({ ships, visible, isTracking }: ShipLayerProps
           verticalOrigin: VerticalOrigin.CENTER,
           scaleByDistance: new NearFarScalar(1e4, 1.5, 5e7, 0.15),
           disableDepthTestDistance: 0,
-          id: backingEntity,
+          id: { type: 'ship', mmsi: s.mmsi },
         });
         const label = cols.labels.add({
           position,

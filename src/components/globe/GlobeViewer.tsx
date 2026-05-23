@@ -22,7 +22,7 @@ import {
 } from '../../shaders/postprocess';
 
 // Configure API keys
-const GOOGLE_API_KEY = import.meta.env.VITE_GOOGLE_API_KEY;
+const GOOGLE_API_KEY = import.meta.env.VITE_GOOGLE_WEB_API_KEY || import.meta.env.VITE_GOOGLE_API_KEY;
 if (GOOGLE_API_KEY) {
   GoogleMaps.defaultApiKey = GOOGLE_API_KEY;
 }
@@ -39,6 +39,9 @@ interface GlobeViewerProps {
   onViewerReady?: (viewer: CesiumViewer) => void;
   onTrackEntity?: (info: TrackedEntityInfo | null) => void;
   onCctvClick?: (cameraData: any) => void;
+  onZoneClick?: (zoneId: string) => void;
+  onMilitaryClick?: (icao24: string, x: number, y: number) => void;
+  onShipClick?: (mmsi: string, x: number, y: number) => void;
   children?: React.ReactNode;
 }
 
@@ -64,9 +67,20 @@ function applyOSM(viewer: CesiumViewer) {
   if (viewer.isDestroyed()) return;
   const osmProvider = new OpenStreetMapImageryProvider({
     url: 'https://tile.openstreetmap.org/',
+    credit: '© OpenStreetMap contributors',
   });
-  viewer.imageryLayers.removeAll();
-  viewer.imageryLayers.addImageryProvider(osmProvider);
+  console.log('[GlobeViewer] Applying OSM imagery provider:', osmProvider.url);
+  try {
+    const globe = viewer.scene.globe;
+    if (globe) globe.show = true;
+    viewer.imageryLayers.removeAll();
+    const layer = viewer.imageryLayers.addImageryProvider(osmProvider);
+    layer.errorEvent.addEventListener((error) => {
+      console.error('[GlobeViewer] OSM imagery layer error:', error);
+    });
+  } catch (err) {
+    console.error('[GlobeViewer] Failed to apply OSM imagery provider:', err);
+  }
 }
 
 /**
@@ -131,7 +145,7 @@ function ShaderManager({ shaderMode }: { shaderMode: ShaderMode }) {
   return null;
 }
 
-export default function GlobeViewer({ shaderMode, mapTiles, onCameraChange, onViewerReady, onTrackEntity, onCctvClick, children }: GlobeViewerProps) {
+export default function GlobeViewer({ shaderMode, mapTiles, onCameraChange, onViewerReady, onTrackEntity, onCctvClick, onZoneClick, onMilitaryClick, onShipClick, children }: GlobeViewerProps) {
   const viewerRef = useRef<CesiumViewer | null>(null);
   const [google3dReady, setGoogle3dReady] = useState(false);
   const google3dTilesetRef = useRef<any>(null);
@@ -139,6 +153,7 @@ export default function GlobeViewer({ shaderMode, mapTiles, onCameraChange, onVi
   // Apply Google 3D Tiles on viewer ready
   const handleViewerReady = useCallback(async (viewer: CesiumViewer) => {
     viewerRef.current = viewer;
+    console.log('[GlobeViewer] Viewer ready; current mapTiles =', mapTiles, 'GOOGLE_API_KEY set?', Boolean(GOOGLE_API_KEY));
 
     // Configure globe defaults
     const globe = viewer.scene.globe;
@@ -197,8 +212,17 @@ export default function GlobeViewer({ shaderMode, mapTiles, onCameraChange, onVi
         CesiumMath.toDegrees(viewer.camera.pitch),
       );
     });
-    // Lower the threshold so it fires more frequently
-    viewer.camera.percentageChanged = 0.01;
+    viewer.camera.percentageChanged = 0.05;
+
+    // Mobile performance ─ reduce pixel ratio for smoother interaction
+    const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
+    if (isMobile && viewer.scene) {
+      (viewer.scene as any).resolutionScale = Math.min(window.devicePixelRatio || 1, 1.5) * 0.6;
+      (viewer.scene.globe as any).maximumScreenSpaceError = 4;
+      // Snappier touch controls ─ less inertia
+      const ctrl = viewer.scene.screenSpaceCameraController;
+      ctrl.inertiaZoom = 0.5;
+    }
 
     onViewerReady?.(viewer);
   }, [onCameraChange, onViewerReady, mapTiles]);
@@ -208,6 +232,7 @@ export default function GlobeViewer({ shaderMode, mapTiles, onCameraChange, onVi
     const viewer = viewerRef.current;
     if (!viewer || viewer.isDestroyed()) return;
 
+    console.log('[GlobeViewer] mapTiles effect:', mapTiles, 'google3dReady=', google3dReady);
     const globe = viewer.scene.globe;
 
     if (mapTiles === 'google' && !google3dReady && GOOGLE_API_KEY) {
@@ -277,7 +302,13 @@ export default function GlobeViewer({ shaderMode, mapTiles, onCameraChange, onVi
       />
       <Camera />
       <ShaderManager shaderMode={shaderMode} />
-      <EntityClickHandler onTrackEntity={onTrackEntity} onCctvClick={onCctvClick} />
+      <EntityClickHandler
+        onTrackEntity={onTrackEntity}
+        onCctvClick={onCctvClick}
+        onZoneClick={onZoneClick}
+        onMilitaryClick={onMilitaryClick}
+        onShipClick={onShipClick}
+      />
       {children}
     </Viewer>
   );

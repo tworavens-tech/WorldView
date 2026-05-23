@@ -18,6 +18,8 @@ export interface Zone {
     | { kind: 'polygon'; coords: number[] }      // flat [lon,lat,lon,lat,...] for Cesium
     | { kind: 'circle'; lon: number; lat: number; radiusMeters: number };
   updatedAt: string;
+  recentEvents?: string[];
+  frontlineNote?: string;
 }
 
 function poly(...pairs: [number, number][]): number[] {
@@ -40,6 +42,12 @@ export const ZONES: Zone[] = [
       radiusMeters: 550_000,
     },
     updatedAt: '2025-01',
+    recentEvents: [
+      'Eurocontrol NOTAM active: GPS unreliable within 500km of frontline',
+      'Multiple civil aircraft reported position deviations over eastern Ukraine',
+      'GPSJAM.org heatmap shows persistent jamming across Donetsk, Zaporizhzhia',
+      'FAA NOTAM restricts civil aviation over Ukrainian airspace',
+    ],
   },
   {
     id: 'gps-il-gaza',
@@ -55,6 +63,12 @@ export const ZONES: Zone[] = [
       radiusMeters: 420_000,
     },
     updatedAt: '2025-01',
+    recentEvents: [
+      'ICAO issued Level 3 safety concern for Eastern Mediterranean GPS',
+      'Flights into Tel Aviv (TLV) frequently deviated up to 50nm off course',
+      'GPS spoofing pushing aircraft into Lebanese/Iranian airspace in error',
+      'IATA recommends IRS-only backup navigation for aircraft below FL200',
+    ],
   },
   {
     id: 'gps-kaliningrad',
@@ -70,6 +84,11 @@ export const ZONES: Zone[] = [
       radiusMeters: 300_000,
     },
     updatedAt: '2025-01',
+    recentEvents: [
+      'Finland CAA reported GPS anomalies affecting Helsinki approach corridors',
+      'Estonia, Latvia and Lithuania filed formal ICAO complaints on jamming incidents',
+      'NATO Baltic Air Policing aircraft noted navigation interference',
+    ],
   },
   {
     id: 'gps-syria-iraq',
@@ -150,6 +169,14 @@ export const ZONES: Zone[] = [
       ),
     },
     updatedAt: '2025-01',
+    frontlineNote: 'Frontline runs ~1,100km — Kherson/Zaporizhzhia sector stable; Donetsk axis sees daily advances/losses of 1–5km. Kursk incursion ongoing.',
+    recentEvents: [
+      'ISW: Russian forces advancing in Donetsk oblast near Pokrovsk and Kurakhove',
+      'Ukrainian long-range strike hit Russian oil infrastructure in Saratov region',
+      'Kharkiv: Russian glide bomb strikes on civilian infrastructure reported',
+      'Kursk: Ukrainian forces maintain bridgehead under sustained Russian counterattack',
+      'Zaporizhzhia nuclear plant on backup power after grid attack',
+    ],
   },
   {
     id: 'war-gaza',
@@ -166,6 +193,14 @@ export const ZONES: Zone[] = [
       ),
     },
     updatedAt: '2025-01',
+    frontlineNote: 'IDF operating across all Gaza governorates. Rafah crossing closed. Northern Gaza largely destroyed. Ground operations continuing in Khan Yunis and Rafah.',
+    recentEvents: [
+      'IDF announces new ground operations in northern Gaza (Jabalia)',
+      'UN OCHA: 90% of Gaza population displaced, acute famine conditions in north',
+      'Ceasefire negotiations in Cairo ongoing — Hamas and Israel delegations present',
+      'UNOSAT damage assessment: 60% of structures in Gaza damaged or destroyed',
+      'Hezbollah cross-border fire exchange reported along Lebanese border',
+    ],
   },
   {
     id: 'war-sudan',
@@ -183,6 +218,13 @@ export const ZONES: Zone[] = [
       ),
     },
     updatedAt: '2025-01',
+    frontlineNote: 'RSF controls most of Darfur and Khartoum. SAF holds Khartoum North and corridor to Port Sudan. Frontline fluid in Gezira state.',
+    recentEvents: [
+      'RSF artillery strikes on Port Sudan — first attacks on de-facto capital',
+      'UN: 8.8 million people displaced — largest displacement crisis globally',
+      'ICRC reports El Fasher under siege, civilian casualties mounting in North Darfur',
+      'SAF airstrike on Omdurman market kills 43 civilians (UN confirmed)',
+    ],
   },
   {
     id: 'war-yemen',
@@ -200,6 +242,14 @@ export const ZONES: Zone[] = [
       ),
     },
     updatedAt: '2025-01',
+    frontlineNote: 'Houthi (Ansar Allah) controls Sanaa, Hodeidah, Saada. Internationally recognized government holds Aden and southern coast. Marib frontline contested.',
+    recentEvents: [
+      'Houthi ballistic missile targeting Israeli port of Eilat intercepted by Arrow-3',
+      'US/UK airstrike on Houthi missile storage sites in Hodeidah governorate',
+      'UKMTO: 3 commercial vessels attacked in Gulf of Aden in 48h window',
+      'Houthi drone swarm intercepted by USS Gravely — 17 drones destroyed',
+      'Lloyd\'s insurance surcharge for Red Sea transit raised to 1.2% ship value',
+    ],
   },
   {
     id: 'war-somalia',
@@ -217,6 +267,11 @@ export const ZONES: Zone[] = [
       ),
     },
     updatedAt: '2025-01',
+    recentEvents: [
+      'Al-Shabaab IED attack on AU Mission convoy near Mogadishu kills 8',
+      'SNA forces retake Xudur district following week-long offensive',
+      'UNODC: Piracy incidents in Gulf of Aden up 40% — 6 vessels approached',
+    ],
   },
   {
     id: 'war-drc',
@@ -234,6 +289,13 @@ export const ZONES: Zone[] = [
       ),
     },
     updatedAt: '2025-01',
+    frontlineNote: 'M23/Rwanda-backed forces control Goma and large areas of North Kivu. FARDC holding Bukavu and South Kivu. UN MONUSCO withdrawing.',
+    recentEvents: [
+      'M23 forces capture Goma — 2 million population displaced from city',
+      'Rwanda denies military involvement despite UN Panel evidence of RDF presence',
+      'UN MONUSCO begins withdrawal following host-government request',
+      'MSF: Goma General Hospital overwhelmed — 900+ wounded in single day',
+    ],
   },
   {
     id: 'war-myanmar',
@@ -251,6 +313,13 @@ export const ZONES: Zone[] = [
       ),
     },
     updatedAt: '2025-01',
+    frontlineNote: 'Military junta (SAC) controls major cities. PDFs and EAOs (KIA, KNLA, AA) control ~60% of territory including entire Rakhine state.',
+    recentEvents: [
+      'Arakan Army (AA) captures Sittwe port — junta loses last major Rakhine city',
+      'SAC airstrikes on Mandalay resistance positions kill 22 civilians',
+      'KIA and MNDAA advancing in Shan State toward Chinese border crossings',
+      'UN: 2.8 million internally displaced — worst since 2021 coup',
+    ],
   },
   {
     id: 'war-sahel',
@@ -269,6 +338,12 @@ export const ZONES: Zone[] = [
       ),
     },
     updatedAt: '2025-01',
+    recentEvents: [
+      'JNIM overruns Burkina Faso military position in Sahel region — 60 soldiers killed',
+      'Wagner/Africa Corps advisers present with Malian FAMa during Timbuktu operations',
+      'Niger expelled all French and US military — Russian military partnership formalized',
+      'UN WFP: food access cut to 90% of northern Mali following JNIM blockade',
+    ],
   },
   {
     id: 'war-red-sea',
@@ -286,6 +361,13 @@ export const ZONES: Zone[] = [
       ),
     },
     updatedAt: '2025-01',
+    recentEvents: [
+      'UKMTO WARNINGORDER: 4 incidents within 72h in southern Red Sea',
+      'MV Galaxy Leader remains seized by Houthis — crew of 25 held',
+      'Operation Prosperity Guardian: USS Carney and HMS Diamond on active patrol',
+      'Suez Canal traffic down 66% vs. 2023 — vessels rerouting via Cape of Good Hope',
+      'Maersk, MSC, CMA CGM: Red Sea suspended indefinitely',
+    ],
   },
 
   // ─── SANCTIONS / EMBARGOED ZONES ──────────────────────────────

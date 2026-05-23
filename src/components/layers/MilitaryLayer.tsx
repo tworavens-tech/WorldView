@@ -11,6 +11,7 @@ import {
   BillboardCollection,
   LabelCollection,
   Cartesian3,
+  Cartesian2,
   Color,
   NearFarScalar,
   DistanceDisplayCondition,

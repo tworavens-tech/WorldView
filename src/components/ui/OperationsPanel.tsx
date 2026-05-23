@@ -18,12 +18,17 @@ interface OperationsPanelProps {
     zones: boolean;
     heatmap: boolean;
     military: boolean;
+    fires: boolean;
+    naturalEvents: boolean;
+    conflicts: boolean;
+    carriers: boolean;
+    persons: boolean;
+    militaryBases: boolean;
+    strategicPoints: boolean;
   };
-  onLayerToggle: (layer: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap' | 'military') => void;
+  onLayerToggle: (layer: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap' | 'military' | 'fires' | 'naturalEvents' | 'conflicts' | 'carriers' | 'persons' | 'militaryBases' | 'strategicPoints') => void;
   /** Optional per-layer loading state */
-  layerLoading?: Partial<Record<'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap' | 'military', boolean>>;
-  mapTiles: 'google' | 'osm';
-  onMapTilesChange: (tile: 'google' | 'osm') => void;
+  layerLoading?: Partial<Record<'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap' | 'military' | 'fires' | 'naturalEvents' | 'conflicts' | 'carriers' | 'persons' | 'militaryBases' | 'strategicPoints', boolean>>;
   showPaths: boolean;
   onShowPathsToggle: () => void;
   altitudeFilter: Record<AltitudeBand, boolean>;
@@ -51,16 +56,23 @@ const SHADER_OPTIONS: { value: ShaderMode; label: string; colour: string }[] = [
   { value: 'flir', label: 'FLIR', colour: 'text-wv-amber' },
 ];
 
-const LAYER_OPTIONS: { key: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap' | 'military'; label: string; icon: string }[] = [
-  { key: 'flights', label: 'LIVE FLIGHTS', icon: '✈' },
-  { key: 'military', label: 'MILITARY', icon: '⚔' },
-  { key: 'satellites', label: 'SATELLITES', icon: '🛰' },
-  { key: 'earthquakes', label: 'SEISMIC', icon: '🌍' },
-  { key: 'traffic', label: 'STREET TRAFFIC', icon: '🚗' },
-  { key: 'cctv', label: 'CCTV FEEDS', icon: '📹' },
-  { key: 'ships', label: 'NAVAL / AIS', icon: '🚢' },
-  { key: 'zones', label: 'GEO ZONES', icon: '⚠' },
-  { key: 'heatmap', label: 'DENSITY MAP', icon: '🔥' },
+const LAYER_OPTIONS: { key: 'flights' | 'satellites' | 'earthquakes' | 'traffic' | 'cctv' | 'ships' | 'zones' | 'heatmap' | 'military' | 'fires' | 'naturalEvents' | 'conflicts' | 'carriers' | 'persons' | 'militaryBases' | 'strategicPoints'; label: string; icon: string }[] = [
+  { key: 'flights',       label: 'LIVE FLIGHTS',    icon: '✈' },
+  { key: 'military',      label: 'MILITARY ACFT',   icon: '⚔' },
+  { key: 'militaryBases', label: 'MIL. BASES',      icon: '◈' },
+  { key: 'strategicPoints',label:'STRATEGIC NODES', icon: '⬢' },
+  { key: 'carriers',      label: 'CARRIER GROUPS',  icon: '⚓' },
+  { key: 'satellites',    label: 'SATELLITES',      icon: '🛰' },
+  { key: 'ships',         label: 'NAVAL / AIS',     icon: '🚢' },
+  { key: 'conflicts',     label: 'KONFLIKTE',       icon: '💥' },
+  { key: 'fires',         label: 'BRÄNDE (FIRMS)',  icon: '🔥' },
+  { key: 'naturalEvents', label: 'NAT. EVENTS',     icon: '🌪' },
+  { key: 'earthquakes',   label: 'SEISMIK',         icon: '🌍' },
+  { key: 'zones',         label: 'GEO ZONES',       icon: '⚠' },
+  { key: 'heatmap',       label: 'DENSITY MAP',     icon: '◼' },
+  { key: 'cctv',          label: 'CCTV FEEDS',      icon: '📹' },
+  { key: 'persons',       label: 'INTERPOL NOTICES',icon: '⚠' },
+  { key: 'traffic',       label: 'STRASSENVERKEHR', icon: '🚗' },
 ];
 
 const ALTITUDE_BANDS: { band: AltitudeBand; label: string; colour: string; dotColour: string }[] = [
@@ -82,8 +94,6 @@ export default function OperationsPanel({
   layers,
   layerLoading = {},
   onLayerToggle,
-  mapTiles,
-  onMapTilesChange,
   showPaths,
   onShowPathsToggle,
   altitudeFilter,
@@ -133,31 +143,9 @@ export default function OperationsPanel({
         </div>
       </div>
 
-      {/* Map Tiles Section */}
       <div className="p-3 border-b border-wv-border">
-        <div className="text-[9px] text-wv-muted tracking-widest uppercase mb-2">Map Tiles</div>
-        <div className="grid grid-cols-2 gap-1">
-          {([
-            { value: 'google' as const, label: 'GOOGLE 3D', colour: 'text-wv-cyan' },
-            { value: 'osm' as const, label: 'OSM', colour: 'text-wv-green' },
-          ]).map(({ value, label, colour }) => (
-            <button
-              key={value}
-              onClick={() => onMapTilesChange(value)}
-              className={`
-                px-2 py-1.5 rounded text-[10px] font-bold tracking-wider
-                transition-all duration-200
-                ${isMobile ? 'min-h-[44px]' : ''}
-                ${mapTiles === value
-                  ? `${colour} bg-white/10 ring-1 ring-white/20`
-                  : 'text-wv-muted hover:text-wv-text hover:bg-white/5'
-                }
-              `}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <div className="text-[9px] text-wv-muted tracking-widest uppercase mb-1">Map Tiles</div>
+        <div className="text-[10px] text-wv-cyan font-bold tracking-wider">GOOGLE 3D (FIXED)</div>
       </div>
 
       {/* Data Layers Section */}

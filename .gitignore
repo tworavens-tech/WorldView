@@ -24,6 +24,14 @@ credentials.json
 *.pem
 *.key
 
+# Temporary / runtime files
+phone-url.txt
+server/shipTypeCache.json
+
+# Python virtual environments
+whatsapp-bridge/venv/
+whatsapp-bridge/venv2/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

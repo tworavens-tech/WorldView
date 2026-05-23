@@ -1,22 +1,44 @@
-import { Entity, BillboardGraphics, LabelGraphics, PolylineGraphics, useCesium } from 'resium';
-import { Cartesian3, Color, NearFarScalar, VerticalOrigin, HorizontalOrigin, CallbackProperty, Math as CesiumMath, Ellipsoid, ColorMaterialProperty, ArcType, PolylineDashMaterialProperty } from 'cesium';
+/**
+ * SatelliteLayer — Imperative BillboardCollection + LabelCollection rendering.
+ *
+ * Uses the same pattern as FlightLayer to survive viewer re-mounts when
+ * GlobeViewer switches between OSM and Google 3D tiles.
+ */
+import { useEffect, useRef } from 'react';
+import { useCesium } from 'resium';
+import {
+  Cartesian3,
+  Color,
+  NearFarScalar,
+  DistanceDisplayCondition,
+  BillboardCollection,
+  LabelCollection,
+  BlendOption,
+  VerticalOrigin,
+  HorizontalOrigin,
+  Cartesian2 as CesiumCartesian2,
+  LabelStyle,
+  Ellipsoid,
+  Math as CesiumMath,
+} from 'cesium';
 import * as Cesium from 'cesium';
+import { propagate, eciToGeodetic, gstime, degreesLat, degreesLong } from 'satellite.js';
+import type { SatellitePosition } from '../../hooks/useSatellites';
 
 // EllipsoidalOccluder exists at runtime but is missing from Cesium's TS declarations
 const EllipsoidalOccluder = (Cesium as any).EllipsoidalOccluder as new (
   ellipsoid: typeof Ellipsoid.WGS84,
   cameraPosition: Cartesian3,
 ) => { isPointVisible(point: Cartesian3): boolean };
-import { useEffect, useMemo, useRef, useState, memo } from 'react';
-import { propagate, eciToGeodetic, gstime, degreesLat, degreesLong } from 'satellite.js';
-import type { SatellitePosition } from '../../hooks/useSatellites';
-
-// Stable colour constants — avoids creating new Color objects every 2 s render
-const SAT_COLOR_ISS = Color.fromCssColorString('#00D4FF');
-const SAT_COLOR_DEFAULT = Color.fromCssColorString('#39FF14');
 
 /** Satellite category type for filtering */
 export type SatelliteCategory = 'iss' | 'other';
+
+// Stable colour constants
+const SAT_COLOR_ISS = Color.fromCssColorString('#00D4FF');
+const SAT_COLOR_DEFAULT = Color.fromCssColorString('#39FF14');
+
+const LABEL_OFFSET = new CesiumCartesian2(8, -4);
 
 /* ─── satellite icon canvas ──────────────────────────────────────── */
 
@@ -106,203 +128,143 @@ interface SatelliteLayerProps {
   isTracking?: boolean;
 }
 
-export default function SatelliteLayer({ satellites, visible, showPaths, categoryFilter, isTracking }: SatelliteLayerProps) {
-  if (!visible || satellites.length === 0) return null;
+export default function SatelliteLayer({ satellites, visible, categoryFilter }: SatelliteLayerProps) {
+  const { viewer } = useCesium();
 
-  return (
-    <>
-      {satellites.map((sat) => {
+  const billboardsRef = useRef<BillboardCollection | null>(null);
+  const labelsRef = useRef<LabelCollection | null>(null);
+
+  // Per-satellite mutable state for SGP4 propagation
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const satStateRef = useRef<Map<number, { position: Cartesian3; heading: number }>>(new Map());
+
+  /* ── Effect 1: Create / destroy primitive collections (viewer lifecycle) ── */
+  useEffect(() => {
+    if (!viewer || viewer.isDestroyed()) return;
+
+    const billboards = new BillboardCollection({ scene: viewer.scene });
+    const labels = new LabelCollection({ blendOption: BlendOption.TRANSLUCENT });
+
+    viewer.scene.primitives.add(billboards);
+    viewer.scene.primitives.add(labels);
+
+    billboardsRef.current = billboards;
+    labelsRef.current = labels;
+
+    return () => {
+      try {
+        if (!viewer.isDestroyed()) {
+          try { viewer.scene.primitives.remove(billboards); } catch { /* ok */ }
+          try { viewer.scene.primitives.remove(labels); } catch { /* ok */ }
+        }
+      } catch { /* viewer may be destroyed during HMR */ }
+      billboardsRef.current = null;
+      labelsRef.current = null;
+    };
+  }, [viewer]);
+
+  /* ── Effect 2: 2 Hz SGP4 propagation + billboard update ── */
+  useEffect(() => {
+    const update = () => {
+      const billboards = billboardsRef.current;
+      const labels = labelsRef.current;
+      let viewerOk = false;
+      try { viewerOk = !!viewer && !viewer.isDestroyed(); } catch { /* */ }
+      if (!viewerOk || !billboards || !labels) return;
+      try {
+        if ((billboards as any).isDestroyed?.() || (labels as any).isDestroyed?.()) return;
+      } catch { return; }
+
+      billboards.removeAll();
+      labels.removeAll();
+
+      if (!visible || satellites.length === 0) return;
+
+      const now = new Date();
+      const gmst = gstime(now);
+      const occluder = new EllipsoidalOccluder(Ellipsoid.WGS84, viewer!.camera.positionWC);
+
+      for (const sat of satellites) {
         const isISS = sat.name.includes('ISS') || sat.noradId === 25544;
         const category: SatelliteCategory = isISS ? 'iss' : 'other';
-
-        // Filter by category
-        if (!categoryFilter[category]) return null;
+        if (!categoryFilter[category]) continue;
 
         const color = isISS ? SAT_COLOR_ISS : SAT_COLOR_DEFAULT;
         const scale = isISS ? 0.6 : 0.35;
 
-        return <MemoSatelliteEntity key={sat.noradId} sat={sat} color={color} scale={scale} isISS={isISS} hideLabel={!!isTracking} showPaths={showPaths} isTracked={!!isTracking} />;
-      })}
-    </>
-  );
-}
+        // SGP4 propagation
+        let position: Cartesian3;
+        let heading = 0;
+        try {
+          const pv = propagate(sat.satrec, now);
+          if (!pv || typeof pv.position === 'boolean' || !pv.position) {
+            position = Cartesian3.fromDegrees(sat.longitude, sat.latitude, sat.altitude * 1000);
+          } else {
+            const geo = eciToGeodetic(pv.position, gmst);
+            const lat = degreesLat(geo.latitude);
+            const lon = degreesLong(geo.longitude);
+            position = Cartesian3.fromDegrees(lon, lat, geo.height * 1000);
 
-/** Individual satellite entity — memoises orbit path Cartesian3 array */
-const MemoSatelliteEntity = memo(function SatelliteEntity({
-  sat,
-  color,
-  scale,
-  isISS,
-  hideLabel,
-  showPaths,
-  isTracked,
-}: {
-  sat: SatellitePosition;
-  color: Color;
-  scale: number;
-  isISS: boolean;
-  hideLabel: boolean;
-  showPaths: boolean;
-  isTracked: boolean;
-}) {
-  // Build orbit path positions (at satellite altitude)
-  const orbitPositions = useMemo(() => {
-    if (!sat.orbitPath || sat.orbitPath.length < 2) return null;
-    return sat.orbitPath.map((p) =>
-      Cartesian3.fromDegrees(p.longitude, p.latitude, p.altitude * 1000)
-    );
-  }, [sat.orbitPath]);
-
-  // Ground track positions (projected onto surface)
-  const groundTrackPositions = useMemo(() => {
-    if (!sat.orbitPath || sat.orbitPath.length < 2) return null;
-    return sat.orbitPath.map((p) =>
-      Cartesian3.fromDegrees(p.longitude, p.latitude, 0)
-    );
-  }, [sat.orbitPath]);
-
-  // Far-side occlusion state — only re-renders when visibility toggles
-  const { viewer } = useCesium();
-  const [isFarSide, setIsFarSide] = useState(false);
-  const isFarSideRef = useRef(false);
-
-  // Real-time position + heading via satellite.js propagation — throttled to 5 Hz
-  const satrecRef = useRef(sat.satrec);
-  satrecRef.current = sat.satrec;
-  const cachedPositionRef = useRef(Cartesian3.fromDegrees(sat.longitude, sat.latitude, sat.altitude * 1000));
-  const cachedHeadingRef = useRef(0); // degrees, 0=north
-
-  useEffect(() => {
-    const updatePosition = () => {
-      try {
-        const now = new Date();
-        const gmst = gstime(now);
-        const pv = propagate(satrecRef.current, now);
-        if (pv && typeof pv.position !== 'boolean' && pv.position) {
-          const geo = eciToGeodetic(pv.position, gmst);
-          const lat = degreesLat(geo.latitude);
-          const lon = degreesLong(geo.longitude);
-          cachedPositionRef.current = Cartesian3.fromDegrees(lon, lat, geo.height * 1000);
-
-          // Compute heading from a position 10s in the future
-          const future = new Date(now.getTime() + 10_000);
-          const futureGmst = gstime(future);
-          const futurePV = propagate(satrecRef.current, future);
-          if (futurePV && typeof futurePV.position !== 'boolean' && futurePV.position) {
-            const futureGeo = eciToGeodetic(futurePV.position, futureGmst);
-            cachedHeadingRef.current = computeBearing(
-              lat, lon,
-              degreesLat(futureGeo.latitude), degreesLong(futureGeo.longitude),
-            );
-          }
-
-          // Far-side occlusion check — hide satellite when behind the globe
-          if (viewer && !viewer.isDestroyed()) {
-            const occluder = new EllipsoidalOccluder(Ellipsoid.WGS84, viewer.camera.positionWC);
-            const hidden = !occluder.isPointVisible(cachedPositionRef.current);
-            if (hidden !== isFarSideRef.current) {
-              isFarSideRef.current = hidden;
-              setIsFarSide(hidden);
+            // Heading from 10s future position
+            const future = new Date(now.getTime() + 10_000);
+            const futureGmst = gstime(future);
+            const futurePV = propagate(sat.satrec, future);
+            if (futurePV && typeof futurePV.position !== 'boolean' && futurePV.position) {
+              const futureGeo = eciToGeodetic(futurePV.position, futureGmst);
+              heading = computeBearing(lat, lon, degreesLat(futureGeo.latitude), degreesLong(futureGeo.longitude));
             }
           }
+        } catch {
+          position = Cartesian3.fromDegrees(sat.longitude, sat.latitude, sat.altitude * 1000);
         }
-      } catch { /* propagation error — keep previous cached position */ }
+
+        satStateRef.current.set(sat.noradId, { position, heading });
+
+        // Far-side occlusion
+        if (!occluder.isPointVisible(position)) continue;
+
+        billboards.add({
+          position,
+          image: getSatelliteIcon(),
+          color,
+          scale,
+          rotation: -CesiumMath.toRadians(heading),
+          alignedAxis: Cartesian3.UNIT_Z,
+          horizontalOrigin: HorizontalOrigin.CENTER,
+          verticalOrigin: VerticalOrigin.CENTER,
+          scaleByDistance: new NearFarScalar(1e5, 1.5, 1e8, 0.5),
+        });
+
+        labels.add({
+          position,
+          text: sat.name,
+          font: '9px monospace',
+          fillColor: color.withAlpha(0.8),
+          outlineColor: Color.BLACK,
+          outlineWidth: 2,
+          style: LabelStyle.FILL_AND_OUTLINE,
+          verticalOrigin: VerticalOrigin.BOTTOM,
+          pixelOffset: LABEL_OFFSET,
+          distanceDisplayCondition: new DistanceDisplayCondition(0, 2_000_000),
+        });
+      }
     };
-    updatePosition(); // immediate first propagation
-    const handle = setInterval(updatePosition, 200); // 5 Hz
+
+    update(); // immediate first run
+    const handle = setInterval(update, 5000); // every 5s — satellites move slowly
     return () => clearInterval(handle);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sat.noradId, viewer]);
+  }, [viewer, satellites, visible, categoryFilter]);
 
-  const positionProperty = useMemo(() => {
-    return new CallbackProperty(() => cachedPositionRef.current, false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sat.noradId]);
+  /* ── Effect 3: Visibility toggling ── */
+  useEffect(() => {
+    const billboards = billboardsRef.current;
+    const labels = labelsRef.current;
+    if (!billboards || !labels) return;
+    try {
+      billboards.show = visible;
+      labels.show = visible;
+    } catch { /* collections may be destroyed */ }
+  }, [visible]);
 
-  const rotationProperty = useMemo(() => {
-    return new CallbackProperty(() => -CesiumMath.toRadians(cachedHeadingRef.current), false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sat.noradId]);
-
-  return (
-    <>
-      {/* Satellite billboard + label */}
-      <Entity
-        id={`sat-${sat.noradId}`}
-        show={!isFarSide}
-        position={positionProperty as any}
-        name={sat.name}
-        description={`
-          <p><b>NORAD ID:</b> ${sat.noradId}</p>
-          <p><b>Altitude:</b> ${sat.altitude.toFixed(1)} km</p>
-          <p><b>Lat:</b> ${sat.latitude.toFixed(4)}°</p>
-          <p><b>Lon:</b> ${sat.longitude.toFixed(4)}°</p>
-        `}
-      >
-        <BillboardGraphics
-          image={getSatelliteIcon()}
-          color={color}
-          scale={isTracked ? 1.0 : scale}
-          rotation={rotationProperty as any}
-          alignedAxis={Cartesian3.UNIT_Z}
-          horizontalOrigin={HorizontalOrigin.CENTER}
-          verticalOrigin={VerticalOrigin.CENTER}
-          scaleByDistance={new NearFarScalar(1e5, 1.5, 1e8, 0.3)}
-        />
-        <LabelGraphics
-          show={!hideLabel}
-          text={sat.name}
-          font="9px monospace"
-          fillColor={color.withAlpha(0.8)}
-          outlineColor={Color.BLACK}
-          outlineWidth={2}
-          style={2}
-          verticalOrigin={VerticalOrigin.BOTTOM}
-          pixelOffset={{ x: 8, y: -4 } as any}
-          scaleByDistance={new NearFarScalar(1e5, 1, 5e7, 0)}
-        />
-      </Entity>
-
-      {/* Orbit path (at altitude) — only shown if showPaths is true */}
-      {showPaths && orbitPositions && (
-        <Entity key={`${sat.noradId}-orbit-${orbitPositions.length}`} id={`sat-${sat.noradId}-orbit`} name={`${sat.name} orbit`}>
-          <PolylineGraphics
-            positions={orbitPositions}
-            width={isISS ? 3 : 2}
-            material={new ColorMaterialProperty(color.withAlpha(isISS ? 0.7 : 0.4))}
-            arcType={ArcType.NONE}
-            clampToGround={false}
-          />
-        </Entity>
-      )}
-
-      {/* Ground track (projected on surface) — only shown if showPaths is true */}
-      {showPaths && groundTrackPositions && (
-        <Entity key={`${sat.noradId}-gtrack-${groundTrackPositions.length}`} id={`sat-${sat.noradId}-gtrack`} name={`${sat.name} ground track`}>
-          <PolylineGraphics
-            positions={groundTrackPositions}
-            width={isISS ? 2 : 1}
-            material={new PolylineDashMaterialProperty({ color: color.withAlpha(isISS ? 0.35 : 0.15), dashLength: 8 })}
-            arcType={ArcType.GEODESIC}
-            clampToGround={true}
-          />
-        </Entity>
-      )}
-
-      {/* Altitude line from ground to satellite — only shown if showPaths is true */}
-      {showPaths && (
-        <Entity id={`sat-${sat.noradId}-nadir`} name={`${sat.name} nadir`}>
-          <PolylineGraphics
-            positions={[
-              Cartesian3.fromDegrees(sat.longitude, sat.latitude, 0),
-              Cartesian3.fromDegrees(sat.longitude, sat.latitude, sat.altitude * 1000),
-            ]}
-            width={1}
-            material={new ColorMaterialProperty(color.withAlpha(0.2))}
-            arcType={ArcType.NONE}
-          />
-        </Entity>
-      )}
-    </>
-  );
-});
+  return null;
+}

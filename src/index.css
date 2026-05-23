@@ -113,3 +113,66 @@ html, body {
 }
 
 /* Film grain overlay — rendered by <FilmGrain /> canvas component */
+
+/* ── Mobile optimisations ── */
+@media (max-width: 768px) {
+  /* Globus nimmt 100% des sichtbaren Bereichs ─ keine Panel-Überlappung */
+  #cesiumContainer,
+  .cesium-viewer,
+  .cesium-viewer-cesiumWidgetContainer {
+    width: 100vw !important;
+    height: 100% !important;
+    left: 0 !important;
+    top: 0 !important;
+  }
+
+  /* Scanline weg ─ kostet Performance auf Mobile */
+  .scanline-overlay::after {
+    display: none !important;
+  }
+
+  /* Touch-friendly tap targets (min 44×44 px) */
+  button,
+  [role="button"] {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  /* Smaller monospace font to avoid overflow */
+  html, body {
+    font-size: 14px;
+  }
+
+  /* SpaceWeatherBar am oberen Rand ─ kompakt */
+  .wv-space-weather-bar {
+    top: env(safe-area-inset-top, 0) !important;
+    left: env(safe-area-inset-left, 0) !important;
+    right: env(safe-area-inset-right, 0) !important;
+    font-size: 10px;
+    padding: 2px 8px;
+    gap: 8px;
+  }
+
+  /* OperationsPanel ─ bottom drawer statt Sidebar */
+  .wv-ops-panel-desktop {
+    display: none !important;
+  }
+}
+
+/* ── Desktop (hide mobile FAB when not mobile) ── */
+@media (min-width: 769px) {
+  .wv-ops-panel-mobile,
+  .wv-ops-panel-mobile-fab {
+    display: none !important;
+  }
+}
+
+/* ── Both ── */
+/* Hide scrollbar on panels for cleaner look */
+.scrollbar-hidden::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-hidden {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

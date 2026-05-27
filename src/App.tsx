@@ -28,6 +28,7 @@ import { IntelligencePanel } from './components/ui/IntelligencePanel';
 import ZoneDetailPanel from './components/ui/ZoneDetailPanel';
 import SpaceWeatherBar from './components/ui/SpaceWeatherBar';
 import GroqChat from './components/ui/GroqChat';
+import PersonSearchPanel from './components/ui/PersonSearchPanel';
 import IntelFeed from './components/ui/IntelFeed';
 import AudioToggle from './components/ui/AudioToggle';
 import CCTVPanel from './components/ui/CCTVPanel';
@@ -114,7 +115,12 @@ function App() {
   const viewerRef = useRef<CesiumViewer | null>(null);
 
   // Boot sequence
-  const [booted, setBooted] = useState(false);
+  const [booted, setBooted] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).has('noboot');
+    }
+    return false;
+  });
 
   // State: shader mode
   const [shaderMode, setShaderMode] = useState<ShaderMode>('crt');
@@ -162,6 +168,7 @@ function App() {
   const [selectedBase, setSelectedBase] = useState<MilitaryBase | null>(null);
   const [pulsingMarker, setPulsingMarker] = useState<PulsingMarker | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const [personSearchOpen, setPersonSearchOpen] = useState(false);
 
   const handleZoneClick = useCallback((zoneId: string) => {
     setSelectedZoneId((prev) => prev === zoneId ? null : zoneId);
@@ -725,6 +732,38 @@ function App() {
       )}
       {chatOpen && !isMobile && (
         <GroqChat onClose={() => setChatOpen(false)} onAction={handleAIAction} />
+      )}
+
+      {/* Person Search button */}
+      {!isMobile && (
+        <button
+          onClick={() => setPersonSearchOpen((o) => !o)}
+          title="Person Deep Search"
+          style={{
+            position: 'fixed',
+            bottom: '110px',
+            right: '16px',
+            zIndex: 50,
+            width: '36px',
+            height: '36px',
+            background: personSearchOpen ? 'rgba(251,146,60,0.2)' : 'rgba(6,8,18,0.85)',
+            border: `1px solid ${personSearchOpen ? 'rgba(251,146,60,0.6)' : 'rgba(251,146,60,0.25)'}`,
+            borderRadius: '4px',
+            color: personSearchOpen ? '#fb923c' : '#6b7280',
+            fontSize: '16px',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: personSearchOpen ? '0 0 12px rgba(251,146,60,0.2)' : 'none',
+            transition: 'all 0.15s',
+          }}
+        >
+          🔍
+        </button>
+      )}
+      {personSearchOpen && !isMobile && (
+        <PersonSearchPanel onClose={() => setPersonSearchOpen(false)} onAction={handleAIAction} />
       )}
 
       {/* Active bot count indicator */}

@@ -7,11 +7,14 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   plugins: [react(), cesium(), tailwindcss()],
   server: {
+    host: '0.0.0.0',
     proxy: {
-      '/api': {
-        target: 'http://localhost:3001',
-        changeOrigin: true,
-      },
+      '/api': { target: 'http://localhost:3001', changeOrigin: true },
+      '/hls': { target: 'http://localhost:3001', changeOrigin: true },
     },
+  },
+  build: {
+    outDir: 'dist',
+    chunkSizeWarningLimit: 4000,
   },
 })

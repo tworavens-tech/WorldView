@@ -27,10 +27,19 @@ credentials.json
 # Temporary / runtime files
 phone-url.txt
 server/shipTypeCache.json
+server.err
+server.out
 
 # Python virtual environments
 whatsapp-bridge/venv/
 whatsapp-bridge/venv2/
+
+# WhatsApp bridge sensitive data
+whatsapp-bridge/auth_info/
+whatsapp-bridge/vosk-model/
+whatsapp-bridge/vosk-model-de-tuda-0.6-900k/
+whatsapp-bridge/*.ogg
+whatsapp-bridge/qr.png
 
 # Editor directories and files
 .vscode/*

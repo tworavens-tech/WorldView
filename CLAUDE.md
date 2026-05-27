@@ -2,164 +2,213 @@
 
 ## Project Overview
 
-WorldView is a real-time tactical intelligence dashboard built on a 3D CesiumJS globe. It overlays live data feeds — flights, satellites, earthquakes, traffic, and CCTV cameras — onto an interactive Earth visualisation with a military/tactical UI aesthetic.
+WorldView is a real-time tactical intelligence dashboard built on a 3D CesiumJS globe. It overlays live data feeds — flights, satellites, earthquakes, traffic, CCTV cameras, ships, conflict zones, fires, and natural events — onto an interactive Earth with a military/tactical UI aesthetic.
 
 **Tech stack:** React 19 + TypeScript + Vite 7 + CesiumJS (via Resium) + Tailwind CSS v4 + Express 5 backend proxy + WebSocket.
+
+## Quick Commands
+
+```bash
+npm run dev:server   # Backend only (port 3001) — MUST use this, not bare node
+npm run dev          # Vite frontend (port 5173)
+npm run dev:all      # Both simultaneously
+npm run build        # Production build
+```
+
+**Critical:** Always start server with `npm run dev:server` (uses `--env-file=server/.env`). Bare `node server/index.js` won't load env vars.
 
 ## Repository Structure
 
 ```
 worldview/
-├── server/                  # Express backend proxy (Node.js, plain JS)
-│   ├── index.js             # All API routes, WebSocket, caching
-│   ├── .env                 # Server-side secrets (OpenSky, Google Maps, NSW)
-│   └── data/
-│       └── sydneyRoads.js   # Static fallback road data for Sydney CBD
+├── server/
+│   ├── index.js          # ALL backend routes, WebSocket, caching (node-cache)
+│   ├── .env              # Server secrets (see Environment Variables below)
+│   └── data/sydneyRoads.js
 ├── src/
-│   ├── App.tsx              # Root component — state management, data hooks, layer composition
-│   ├── main.tsx             # React entrypoint
-│   ├── index.css            # Tailwind v4 + custom tactical theme + Cesium overrides
-│   ├── vite-env.d.ts        # Vite type declarations
+│   ├── App.tsx           # Root: all state, hooks, layer composition
 │   ├── components/
 │   │   ├── globe/
-│   │   │   ├── GlobeViewer.tsx        # CesiumJS Viewer wrapper (3D tiles, OSM, shaders)
-│   │   │   └── EntityClickHandler.tsx # Click-to-track entities, ESC to unlock
+│   │   │   ├── GlobeViewer.tsx        # CesiumJS viewer wrapper
+│   │   │   └── EntityClickHandler.tsx # Click detection: flights/CCTV/zones
 │   │   ├── layers/
-│   │   │   ├── CCTVLayer.tsx          # CCTV markers (imperative BillboardCollection)
-│   │   │   ├── EarthquakeLayer.tsx    # Pulsing seismic markers (Resium entities)
-│   │   │   ├── FlightLayer.tsx        # High-perf flight rendering (~27K aircraft)
-│   │   │   ├── SatelliteLayer.tsx     # SGP4-propagated satellite orbits
-│   │   │   └── TrafficLayer.tsx       # Road network + animated vehicle particles
+│   │   │   ├── CCTVLayer.tsx          # BillboardCollection (imperative)
+│   │   │   ├── ConflictEventsLayer.tsx # ACLED/ReliefWeb PointPrimitiveCollection
+│   │   │   ├── EarthquakeLayer.tsx    # Pulsing Resium entities
+│   │   │   ├── FireLayer.tsx          # NASA FIRMS PointPrimitiveCollection
+│   │   │   ├── FlightLayer.tsx        # 27K+ aircraft, dead-reckoning, 60fps
+│   │   │   ├── HeatmapLayer.tsx       # Density heatmap overlay
+│   │   │   ├── MilitaryLayer.tsx      # Military aircraft (hex-range filtered)
+│   │   │   ├── NaturalEventsLayer.tsx # NASA EONET BillboardCollection
+│   │   │   ├── SatelliteLayer.tsx     # SGP4 TLE propagation
+│   │   │   ├── ShipLayer.tsx          # AIS vessel markers
+│   │   │   ├── TrafficLayer.tsx       # OSM roads + animated vehicle particles
+│   │   │   └── ZonesLayer.tsx         # Conflict/exclusion zones (polygons+circles)
 │   │   └── ui/
-│   │       ├── CCTVPanel.tsx          # Camera thumbnail grid + preview
-│   │       ├── Crosshair.tsx          # SVG centre crosshair overlay
-│   │       ├── IntelFeed.tsx          # Right-side real-time event feed
-│   │       ├── OperationsPanel.tsx    # Left-side control panel (layers, shaders, filters)
-│   │       ├── SplashScreen.tsx       # Boot-sequence animation
-│   │       ├── StatusBar.tsx          # Bottom bar (coords, UTC clock, data counts)
-│   │       └── TrackedEntityPanel.tsx # Entity lock-on detail overlay
+│   │       ├── AudioToggle.tsx        # 🔊/🔇 mute button (bottom-right)
+│   │       ├── CCTVPanel.tsx          # Camera grid + live preview
+│   │       ├── Crosshair.tsx          # SVG centre crosshair
+│   │       ├── FilmGrain.tsx          # Grain overlay effect
+│   │       ├── GroqChat.tsx           # ⬡ Floating AI chat (Groq llama-3.3-70b)
+│   │       ├── IntelFeed.tsx          # Right-side scrolling event feed
+│   │       ├── IntelligencePanel.tsx  # Intel Center modal (search + AI analyst)
+│   │       ├── MobileModal.tsx        # Mobile layout modal
+│   │       ├── OperationsPanel.tsx    # Left panel: layers, shaders, filters
+│   │       ├── SpaceWeatherBar.tsx    # Top bar: Kp, Bz, solar wind, GPS risk
+│   │       ├── SplashScreen.tsx       # Boot animation
+│   │       ├── StatusBar.tsx          # Bottom bar: coords, UTC, data counts
+│   │       ├── TrackedEntityPanel.tsx # Entity lock-on detail panel
+│   │       └── ZoneDetailPanel.tsx    # Zone click → recent events + frontline
 │   ├── data/
-│   │   └── airports.ts     # Airport IATA → coordinate lookup
+│   │   ├── airports.ts   # IATA → coordinates lookup
+│   │   └── zones.ts      # Conflict/exclusion zone definitions (with recentEvents + frontlineNote)
 │   ├── hooks/
-│   │   ├── useCameras.ts   # CCTV feed aggregation (TfL, Austin, NSW)
-│   │   ├── useEarthquakes.ts # USGS earthquake polling
-│   │   ├── useFlights.ts   # Global flights via FR24 proxy
-│   │   ├── useFlightsLive.ts # Regional high-freq flights via adsb.fi
-│   │   ├── useSatellites.ts  # TLE fetch + SGP4 propagation pipeline
-│   │   └── useTraffic.ts     # Road fetch + 60fps vehicle animation
-│   ├── shaders/
-│   │   └── postprocess.ts  # GLSL post-processing (CRT, NVG, FLIR)
-│   └── types/
-│       └── camera.ts       # CameraFeed, CameraSource, CameraMeta types
-├── public/                  # Static assets
-├── .env                     # Client-side env vars (VITE_GOOGLE_API_KEY, VITE_CESIUM_ION_TOKEN, etc.)
+│   │   ├── useAudio.ts         # Sound effects system
+│   │   ├── useCameras.ts       # CCTV aggregation (28 sources)
+│   │   ├── useEarthquakes.ts   # USGS polling
+│   │   ├── useFlights.ts       # FR24 global flights
+│   │   ├── useFlightsLive.ts   # adsb.fi regional high-freq
+│   │   ├── useGeolocation.ts   # Browser GPS + IP fallback
+│   │   ├── useIntelAI.ts       # AI threat analysis (Groq)
+│   │   ├── useIntelBots.ts     # 8 background polling bots (GDACS/WHO/NOAA/etc)
+│   │   ├── useIsMobile.ts      # Responsive breakpoint
+│   │   ├── useMilitary.ts      # Military aircraft filtering
+│   │   ├── useSatellites.ts    # TLE + SGP4
+│   │   ├── useShips.ts         # AIS vessel polling
+│   │   ├── useSurveillance.ts  # EONET/FIRMS/ACLED/spaceweather aggregation
+│   │   └── useTraffic.ts       # OSM road network + vehicle animation
+│   ├── shaders/postprocess.ts  # GLSL: CRT, NVG, FLIR post-processing
+│   └── types/camera.ts         # CameraFeed, CameraSource, CameraMeta
+├── .env                  # Client-side: VITE_GOOGLE_API_KEY, VITE_CESIUM_ION_TOKEN
 ├── package.json
-├── vite.config.ts           # Vite + React + Cesium + Tailwind plugins, /api proxy
-├── tsconfig.json            # Project references (app + node)
-├── tsconfig.app.json        # Strict TypeScript for src/
-├── tsconfig.node.json       # TypeScript for build config
-└── eslint.config.js
-```
-
-## Quick Commands
-
-```bash
-# Install dependencies
-npm install
-
-# Start backend proxy server (port 3001)
-npm run dev:server
-
-# Start Vite dev server (port 5173, proxies /api → :3001)
-npm run dev
-
-# Start both simultaneously
-npm run dev:all
-
-# Production build
-npm run build
-
-# Lint
-npm run lint
-
-# Preview production build
-npm run preview
+├── vite.config.ts        # Vite + /api proxy → :3001
+└── tsconfig*.json
 ```
 
 ## Environment Variables
 
-### Client-side (`.env`)
-| Variable | Purpose |
-|---|---|
-| `VITE_GOOGLE_API_KEY` | Google Maps 3D Photorealistic Tiles |
-| `VITE_CESIUM_ION_TOKEN` | Cesium Ion terrain/imagery (optional) |
-| `WINDY_API_KEY` | Windy webcam API (reserved, not yet active) |
-| `NSW_TRANSPORT_API_KEY` | Transport for NSW CCTV API |
+### `server/.env`
+```
+AISSTREAM_API_KEY=YOUR_AISSTREAM_API_KEY_HERE
+WINDY_API_KEY=YOUR_WINDY_API_KEY_HERE
+NASA_FIRMS_MAP_KEY=YOUR_NASA_FIRMS_MAP_KEY_HERE
+OPENSKY_CLIENT_ID=YOUR_OPENSKY_CLIENT_ID_HERE
+OPENSKY_CLIENT_SECRET=YOUR_OPENSKY_CLIENT_SECRET_HERE
+GROQ_API_KEY=YOUR_GROQ_API_KEY_HERE
+ACLED_API_KEY=          # empty — using ReliefWeb fallback
+ACLED_EMAIL=            # empty
+N2YO_API_KEY=           # empty
+```
 
-### Server-side (`server/.env`)
-| Variable | Purpose |
-|---|---|
-| `GOOGLE_MAPS_API_KEY` | Server-side Google Maps (unused currently) |
-| `OPENSKY_CLIENT_ID` | OpenSky Network OAuth2 client |
-| `OPENSKY_CLIENT_SECRET` | OpenSky Network OAuth2 secret |
+### `.env` (client-side)
+```
+VITE_GOOGLE_API_KEY=...
+VITE_CESIUM_ION_TOKEN=...
+```
+
+## All Backend API Endpoints (`server/index.js`)
+
+| Endpoint | Method | Description |
+|---|---|---|
+| `/api/earthquakes` | GET | USGS seismic data |
+| `/api/satellites` | GET | TLE satellite data |
+| `/api/traffic/roads` | GET | OSM road network |
+| `/api/cctv` | GET | Aggregated cameras (28 sources, ?country=XX) |
+| `/api/cctv/image` | GET | Image proxy (CORS bypass) |
+| `/api/geolocation` | GET | IP geolocation |
+| `/api/zones` | GET | Conflict zone definitions |
+| `/api/ships` | GET | AIS vessels (?moving=1) |
+| `/api/ships/regional` | GET | Regional AIS burst |
+| `/api/military` | GET | Military aircraft |
+| `/api/events/natural` | GET | NASA EONET |
+| `/api/events/fires` | GET | NASA FIRMS |
+| `/api/events/conflicts` | GET | GDELT conflict news |
+| `/api/events/seismic` | GET | EMSC earthquakes |
+| `/api/events/spaceweather` | GET | NOAA space weather |
+| `/api/events/maritime` | GET | Maritime advisories |
+| `/api/events/acled` | GET | ACLED (falls back to ReliefWeb) |
+| `/api/ai/analyze` | POST | Groq AI entity analysis |
+| `/api/chat` | POST | Groq multi-turn chat |
+| `/api/intel/gdacs` | GET | GDACS disaster alerts (RSS) |
+| `/api/intel/who` | GET | WHO disease outbreaks (RSS) |
+| `/api/intel/noaa-storms` | GET | NOAA hurricane center (RSS) |
+| `/api/health` | GET | Health check |
+
+## CCTV Sources (28 total)
+
+TfL (GB), Austin TX (US), NSW (AU), NYC DOT (US), Singapore LTA (SG), Windy webcams (multi), German Autobahn (DE ~600), Finland Digitraffic (FI ~900), Norway Vegvesen (NO), Sweden Trafikverket (SE), WSDOT Washington (US), BC Ministry (CA), Alberta 511 (CA), Ontario 511 (CA), Michigan 511 (US), Minnesota 511 (US), Iowa 511 (US), Georgia 511 (US), Florida 511 (US), Tennessee 511 (US), Virginia 511 (US), Colorado CoTrip (US), Oregon TripCheck (US), NZTA New Zealand (NZ), Queensland TMR (AU), Taiwan TISVCLOUD (TW), Maryland SHA (US)
+
+## Ship Sources
+
+1. **AISStream.io** (WebSocket burst, 25s, global) — primary, has API key
+2. **BarentsWatch** (REST, Norwegian/Arctic waters, free, no key)
+Both run in parallel, merged by MMSI.
+
+## Intel Bot Network (`useIntelBots.ts`) — 8 bots
+
+| Bot | Source | Interval |
+|---|---|---|
+| USGS Seismic | `/api/earthquakes` | 30s |
+| GDACS Disasters | `/api/intel/gdacs` | 60s |
+| NOAA Storms | `/api/intel/noaa-storms` | 60s |
+| Space Weather | `/api/events/spaceweather` | 60s |
+| NASA FIRMS | `/api/events/fires` | 120s |
+| NASA EONET | `/api/events/natural` | 120s |
+| ACLED Conflicts | `/api/events/acled` | 300s |
+| WHO Outbreaks | `/api/intel/who` | 300s |
+
+## UI Layout
+
+```
+┌─────────────────────────────────────────────────────────┐
+│  ☀ SPACE WEATHER BAR (Kp / Bz / Solar wind / GPS risk) │ ← top
+├──────────┬──────────────────────────────┬───────────────┤
+│ OPERATIONS│                              │  INTEL FEED  │
+│  (left   │        3D GLOBE              │  (right panel)│
+│  panel)  │                              │               │
+│          │                              │  CCTV PANEL   │
+│          │                              │  (below feed) │
+└──────────┴──────────────────────────────┴───────────────┤
+│  STATUS BAR (lat/lon/alt, UTC, ACFT/SATS/SEIS counts)  │ ← bottom
+└─────────────────────────────────────────────────────────┘
+
+Bottom-right buttons (above status bar, right edge):
+  bottom:108px  [X/8 BOTS indicator]
+  bottom: 68px  [⬡ Groq Chat button]
+  bottom: 36px  [🔊/🔇 AudioToggle mute button]
+```
+
+## Zone System (`src/data/zones.ts`)
+
+Zones have `geometry: { kind: 'polygon'|'circle', ... }` and optional `recentEvents[]` + `frontlineNote`. Clicking a zone label (named `zone:<id>`) opens `ZoneDetailPanel`.
+
+## Known Issues / TODO
+
+- **GroqChat button hidden** — the ⬡ button at bottom-right (bottom:68px) is behind the CCTV panel when it's open. Fix: add z-index or reposition.
+- **Intel Feed not clickable** — items don't fly to location yet. TODO: parse lat/lon from feed items and call viewer.camera.flyTo().
+- **Location search** — not implemented yet. TODO: geocoding input box (Nominatim/Google).
+- **Traffic not loading** — Overpass API rate-limit issue. Check `/api/traffic/roads` endpoint.
+- **AI analysis slow** — Groq llama-3.3-70b is fast but the endpoint at `/api/ai/analyze` might have a bug. Check for duplicate route registration.
 
 ## Architecture Decisions
 
-- **Imperative Cesium rendering** — FlightLayer, CCTVLayer, and TrafficLayer bypass Resium's React bindings and use raw `BillboardCollection` / `PolylineCollection` / `PointPrimitiveCollection` for performance (handles 27K+ entities at 60 fps).
-- **Dual flight data sources** — Global coverage from FlightRadar24 (30 s poll), enriched with high-frequency regional data from adsb.fi (5 s poll) for smooth movement when zoomed in. Deduplication by ICAO24 hex.
-- **Backend proxy pattern** — All external API calls routed through Express server to hide credentials, enforce rate limits, and cache responses via `node-cache`.
-- **Dead-reckoning** — FlightLayer extrapolates aircraft positions between data updates using heading + velocity for smooth 60 fps rendering.
-- **SGP4 propagation** — Satellites positioned in real-time using TLE orbital elements and the `satellite.js` library, not pre-computed paths.
-- **GLSL post-processing** — CRT scanline, night-vision (NVG), and thermal (FLIR) effects applied as CesiumJS `PostProcessStage` fragment shaders.
+- **Imperative Cesium rendering** — FlightLayer, CCTVLayer, FireLayer, NaturalEventsLayer, ConflictEventsLayer, ShipLayer bypass Resium and use raw Cesium primitive collections for 60fps with 27K+ entities.
+- **Backend proxy** — All external API calls through Express to hide credentials and cache (node-cache).
+- **Dead-reckoning** — FlightLayer extrapolates positions between 30s updates using heading+velocity.
+- **SGP4** — Satellites use TLE + satellite.js, not pre-computed paths.
+- **Zone click detection** — Entities named `zone:<id>` trigger ZoneDetailPanel via EntityClickHandler → GlobeViewer → App.tsx.
+- **Bot stagger** — useIntelBots staggers initial runs by 2s each to avoid thundering herd.
+- **AIS merge** — Ship data merged by MMSI map; BarentsWatch supplements AISStream.
+- **ACLED fallback** — When no ACLED credentials, `/api/events/acled` auto-falls back to UN ReliefWeb.
+- **Groq model** — `llama-3.3-70b-versatile` (previous `llama3-8b-8192` was decommissioned).
+- **Duplicate endpoint bug** — Old `simulateAIAnalysis()` endpoint was blocking Groq; removed. Watch for this pattern.
 
 ## Coding Conventions
 
-- **TypeScript strict mode** — `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch` enforced.
-- **Functional React** — All components are function components using hooks. No class components.
-- **Callback stability** — Heavy use of `useCallback` and `useMemo` to prevent unnecessary re-renders in the Cesium render loop.
-- **CallbackProperty pattern** — Cesium entity positions use `CallbackProperty` for smooth tracking without React re-renders.
-- **Imperative refs** — Layer components hold `useRef` to Cesium primitive collections and update them imperatively in `useEffect`.
-- **Naming** — Files: PascalCase for components, camelCase for hooks/utils. Exports match filename.
-- **Styling** — Tailwind CSS v4 utility classes with custom `wv-*` colour tokens. No CSS modules.
-- **Server** — Plain Node.js with ESM imports, no TypeScript. Express 5 with `dotenv/config`.
-
-## Data Flow
-
-```
-External APIs ──► Express Proxy (cache + auth) ──► React Hooks (poll + transform)
-                                                       │
-                                               App.tsx (state mgmt)
-                                                       │
-                              ┌─────────────┬──────────┼──────────┬───────────┐
-                         GlobeViewer    Layers (5)    UI Panels   StatusBar
-                         (Cesium)     (imperative)   (React DOM)  (React DOM)
-```
-
-## External APIs
-
-| API | Endpoint | Rate | Data |
-|---|---|---|---|
-| FlightRadar24 | `data-cloud.flightradar24.com` | 15 s min interval | Global aircraft positions, routes |
-| adsb.fi | `opendata.adsb.fi` | 5 s poll | Regional high-freq aircraft |
-| OpenSky Network | `opensky-network.org` (OAuth2) | 10 s (WebSocket) | Aircraft via bounding box |
-| USGS | `earthquake.usgs.gov` | 60 s cache | Earthquake GeoJSON (past 24 h) |
-| TLE API / CelesTrak | `tle.ivanstanojevic.me` / `celestrak.org` | 2 hr cache | Satellite TLE data |
-| Overpass (OSM) | `overpass-api.de` | 24 hr cache | Road network geometries |
-| TfL | `api.tfl.gov.uk` | 5 min cache | London CCTV cameras |
-| Austin Open Data | `data.austintexas.gov` | 5 min cache | Austin TX traffic cameras |
-| Transport for NSW | `api.transport.nsw.gov.au` | 5 min cache | NSW Australia cameras |
-
-## Testing
-
-- No test suite currently exists. When adding tests:
-  - Mock all external API calls and Cesium primitives
-  - Focus on hook logic (data transformation, polling, error handling)
-  - Use Vitest (compatible with Vite)
-
-## Known Considerations
-
-- Google 3D Photorealistic Tiles require a valid API key with Maps JavaScript API enabled; falls back to OSM automatically.
-- Cesium Ion token is optional; only needed for Cesium's own terrain/imagery services.
-- The backend server must be running for flights, satellites, CCTV, traffic, and earthquake data to load (all proxied through `/api`).
-- FlightRadar24 scraping may be rate-limited or blocked; the system degrades gracefully to adsb.fi.
-- Overpass API has strict rate limits; the server uses failover servers and falls back to static Sydney road data.
+- TypeScript strict (`noUnusedLocals`, `noUnusedParameters`)
+- Functional React only, hooks everywhere
+- `useCallback`/`useMemo` for Cesium render loop stability
+- `CallbackProperty` for smooth entity position tracking
+- Imperative refs for layer primitive collections
+- No comments unless WHY is non-obvious
+- Server: plain ESM JS, no TypeScript

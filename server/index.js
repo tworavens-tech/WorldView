@@ -97,15 +97,15 @@ function extractActions(text) {
 app.use(cors());
 app.use(express.json());
 
-// â”€â”€â”€ Optional API Key Protection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// â”€â”€â”€ Optional API Key Protection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // If WORLDVIEW_API_KEY is set, all /api/* routes require:
 //   Header: x-api-key: <key>  OR  Authorization: Bearer <key>
-// The built frontend (served below) is exempt â€” it's same-origin.
+// The built frontend (served below) is exempt — it's same-origin.
 if (WORLDVIEW_API_KEY) {
   app.use('/api', (req, res, next) => {
     const header = req.headers['x-api-key'] || req.headers['authorization']?.replace('Bearer ', '');
     if (header === WORLDVIEW_API_KEY) return next();
-    res.status(401).json({ error: 'Unauthorized â€” x-api-key header required' });
+    res.status(401).json({ error: 'Unauthorized — x-api-key header required' });
   });
   console.log('[AUTH] API key protection enabled');
 }
@@ -470,17 +470,7 @@ app.get('/api/traffic/roads', async (req, res) => {
       console.warn(`[TRAFFIC] Overpass failed, falling back:`, overpassErr.message);
     }
 
-    // Fallback: generate synthetic road grid if Overpass returned empty or failed
-    if (!roads || roads.length === 0) {
-      const synthetic = generateSyntheticRoads(bbox);
-      if (synthetic.length > 0) {
-        console.log(`[TRAFFIC] Serving ${synthetic.length} synthetic roads for bbox: ${south},${west},${north},${east}`);
-        cache.set(cacheKey, synthetic, 3600);
-        return res.json({ roads: synthetic, cached: false, source: 'synthetic' });
-      }
-    }
-
-    // City static fallbacks (shown above synthetic grid for recognisable streets)
+    // City static fallbacks — checked BEFORE synthetic so recognisable streets win
     if (bboxOverlapsSydney(bbox.south, bbox.west, bbox.north, bbox.east)) {
       const filtered = filterRoadsByBbox(SYDNEY_ROADS, bbox.south, bbox.west, bbox.north, bbox.east);
       console.log(`[TRAFFIC] Serving ${filtered.length} static Sydney roads for bbox: ${south},${west},${north},${east}`);
@@ -504,6 +494,16 @@ app.get('/api/traffic/roads', async (req, res) => {
       console.log(`[TRAFFIC] Serving ${filtered.length} static Tokyo roads for bbox: ${south},${west},${north},${east}`);
       cache.set(cacheKey, filtered, 86400);
       return res.json({ roads: filtered, cached: false, source: 'static-tokyo' });
+    }
+
+    // Fallback: generate synthetic road grid if Overpass returned empty or failed
+    if (!roads || roads.length === 0) {
+      const synthetic = generateSyntheticRoads(bbox);
+      if (synthetic.length > 0) {
+        console.log(`[TRAFFIC] Serving ${synthetic.length} synthetic roads for bbox: ${south},${west},${north},${east}`);
+        cache.set(cacheKey, synthetic, 3600);
+        return res.json({ roads: synthetic, cached: false, source: 'synthetic' });
+      }
     }
 
     // Nothing available
@@ -2246,7 +2246,7 @@ function cacheShipStaticData(mmsi, stat) {
   const existing = shipTypeCache.get(mmsi) || {};
   shipTypeCache.set(mmsi, {
     ...existing,
-    shipType: stat.Type ?? existing.shipType ?? null,
+    shipType: (stat.Type && stat.Type !== 0) ? stat.Type : (existing.shipType || null),
     name: (stat.Name || '').trim() || existing.name || null,
     destination: (stat.Destination || '').trim() || existing.destination || null,
     imo: stat.ImoNumber ?? existing.imo ?? null,
@@ -2264,7 +2264,7 @@ function enrichFromCache(vessel) {
   if (!cached) return vessel;
   return {
     ...vessel,
-    shipType: vessel.shipType ?? cached.shipType ?? null,
+    shipType: (vessel.shipType && vessel.shipType !== 0) ? vessel.shipType : (cached.shipType || null),
     name: vessel.name || cached.name || '',
     destination: vessel.destination ?? cached.destination ?? null,
     imo: vessel.imo ?? cached.imo ?? null,
@@ -2346,12 +2346,12 @@ async function collectAISBurst(apiKey, durationMs = 30000) {
             sog: pos.Sog,
             navStatus: pos.NavigationalStatus ?? null,
             timestamp: meta.time_utc || new Date().toISOString(),
-            shipType: existing.shipType ?? null,
-            destination: existing.destination ?? null,
-            imo: existing.imo ?? null,
-            callSign: existing.callSign ?? null,
-            length: existing.length ?? null,
-            width: existing.width ?? null,
+            shipType: (existing.shipType && existing.shipType !== 0) ? existing.shipType : null,
+            destination: existing.destination || null,
+            imo: existing.imo || null,
+            callSign: existing.callSign || null,
+            length: existing.length || null,
+            width: existing.width || null,
             country: existing.country ?? midInfo.country ?? null,
             countryCode: existing.countryCode ?? midInfo.countryCode ?? null,
           });
@@ -3614,7 +3614,7 @@ setTimeout(refreshRouteRegistry, 5_000);
 
 // â”€â”€â”€ WebSocket for real-time flight push â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const server = createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ server });
 
 let flightPollingInterval = null;
 
@@ -4465,7 +4465,228 @@ app.get('/api/intel/search', async (req, res) => {
   res.json(result);
 });
 
-// SPA fallback â€” must be last, after all API routes
+// — Deep Person Search —
+/** POST /api/person/deep-search — AI-powered person research via Ollama */
+app.post('/api/person/deep-search', async (req, res) => {
+  try {
+    const { name, query } = req.body ?? {};
+    if (!name && !query) return res.status(400).json({ error: 'name or query required' });
+    const searchQuery = name ?? query;
+
+    const systemPrompt = `You are a deep research analyst for a tactical intelligence platform called WorldView. Your task is to conduct thorough open-source intelligence (OSINT) research on a person.
+
+When given a name, search your knowledge base and provide a structured JSON response with:
+- "name": string — full known name
+- "aliases": string[] — known aliases or nicknames (max 5)
+- "identity": string — brief description (2-3 sentences): nationality, profession, affiliations, political role
+- "locations": object[] — known or suspected locations with lat/lon coordinates and type: [{"name":"...","country":"...","lat":48.8566,"lon":2.3522,"type":"residence|headquarters|origin|activity"}]
+- "threat_assessment": "low" | "medium" | "high" | "critical" | "unknown" — only if person is a security/political figure; otherwise "n/a"
+- "affiliations": string[] — orgs, parties, companies, groups (max 5)
+- "sources": string[] — mention sources like Wikipedia, news outlets, official records (max 3)
+- "globe_action": string — if coordinates are known, emit exactly: [[ACTION:flyTo|LAT|LON|ALT|HEADING|PITCH]] where ALT is appropriate zoom (12000 for city, 800000 for region). Otherwise omit.
+- "confidence": "high" | "medium" | "low" | "speculative" — how much is known vs inferred.
+
+RULES:
+- Return ONLY valid JSON, no markdown, no explanation.
+- Be factual. If uncertain, say "unknown" or "speculated".
+- Prefer well-known public figures, politicians, activists, criminals, military figures if name is common. Use context to disambiguate.`;
+
+    const userPrompt = `Research and profile: "${searchQuery}"`;
+    const botHeaders = { 'Content-Type': 'application/json' };
+    if (OLLAMA_BOT_KEY) botHeaders['Authorization'] = `Bearer ${OLLAMA_BOT_KEY}`;
+
+    const ollamaRes = await fetch(`${OLLAMA_URL}/api/chat`, {
+      method: 'POST',
+      headers: botHeaders,
+      body: JSON.stringify({
+        model: OLLAMA_BOT_MODEL,
+        stream: false,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+      signal: timeoutSignal(120_000),
+    });
+    if (!ollamaRes.ok) {
+      const errText = await ollamaRes.text();
+      throw new Error(`Ollama error ${ollamaRes.status}: ${errText.slice(0, 200)}`);
+    }
+
+    const data = await ollamaRes.json();
+    const raw = data.message?.content ?? '{}';
+    let parsed = {};
+    try { const m = raw.match(/\{[\s\S]*\}/); parsed = JSON.parse(m ? m[0] : raw); } catch { parsed = {}; }
+    const actions = extractActions(raw);
+
+    res.json({
+      success: true,
+      name: parsed.name ?? searchQuery,
+      aliases: Array.isArray(parsed.aliases) ? parsed.aliases : [],
+      identity: parsed.identity ?? 'No identity information available.',
+      locations: Array.isArray(parsed.locations) ? parsed.locations : [],
+      threat_assessment: parsed.threat_assessment ?? 'unknown',
+      affiliations: Array.isArray(parsed.affiliations) ? parsed.affiliations : [],
+      sources: Array.isArray(parsed.sources) ? parsed.sources : [],
+      globe_action: actions.find(a => a.type === 'flyTo') || null,
+      confidence: parsed.confidence ?? 'low',
+      raw: raw.slice(0, 2000),
+      timestamp: new Date().toISOString(),
+      model: `ollama/${OLLAMA_BOT_MODEL}`,
+    });
+  } catch (err) {
+    console.error('[PERSON] Deep search error:', err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+
+
+// — Deep Person Search V2 — Enhanced with Web Scraping —
+/**
+ * POST /api/person/deep-search-v2
+ * Advanced OSINT person investigation with optional DuckDuckGo web search.
+ * Accepts structured search params for better accuracy, especially for unknown people.
+ */
+app.post('/api/person/deep-search-v2', async (req, res) => {
+  try {
+    const {
+      name,
+      alias,
+      nationality,
+      occupation,
+      organisation,
+      location_hint,
+      include_web = true,
+      include_social = false,
+    } = req.body ?? {};
+    if (!name?.trim()) return res.status(400).json({ error: 'name required' });
+
+    let webData = '';
+    let webResultsFound = 0;
+
+    // Step 1: Web scraping via DuckDuckGo (HTML endpoint — no JS needed)
+    if (include_web) {
+      try {
+        const searchTerms = [name, alias, occupation, organisation, location_hint]
+          .filter(Boolean)
+          .join(' ')
+          .replace(/\s+/g, '+');
+        const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(searchTerms)}`;
+        const ddgRes = await fetch(ddgUrl, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+          signal: timeoutSignal(15000),
+        });
+        if (ddgRes.ok) {
+          const html = await ddgRes.text();
+          // Extract result snippets
+          const snippets = [];
+          const snippetMatches = html.matchAll(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g);
+          let count = 0;
+          for (const m of snippetMatches) {
+            if (count++ >= 8) break;
+            const snippet = m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500);
+            if (snippet.length > 30) snippets.push(snippet);
+          }
+          const titleMatches = html.matchAll(/class="result__title"[^>]*><a[^>]*>([^<]+)<\/a>/g);
+          const titles = [];
+          let tc = 0;
+          for (const m of titleMatches) {
+            if (tc++ >= 5) break;
+            titles.push(m[1].trim());
+          }
+          webData = `\n\nWEB SEARCH RESULTS (DuckDuckGo):\nTitles: ${titles.join(' | ')}\n\nSnippets:\n` + snippets.map((s, i) => `${i + 1}. ${s}`).join('\n');
+          webResultsFound = snippets.length + titles.length;
+        }
+      } catch (e) {
+        console.log('[PERSON] Web search failed:', e.message);
+      }
+    }
+
+    // Step 2: Build enhanced system prompt
+    const systemPrompt = `You are an expert OSINT analyst for a tactical intelligence platform. You investigate individuals — public figures, private persons, suspects, or unknown persons. Use ALL context provided: web snippets, aliases, nationality, occupation, organisation, and location hints.
+
+Your output must be valid JSON:
+- "name": string (most probable full name)
+- "aliases": string[] (max 5)
+- "identity": string (2-5 sentences covering: who this person appears to be, what they do/did, nationality if known, notable characteristics. If unknown, state clearly what is unknown or inferred.)
+- "locations": object[] with fields name, country, lat, lon, type ("residence|headquarters|origin|activity|suspected"). Provide coordinates for at least primary location if deducible. For cities: use approximate lat/lon.
+- "threat_assessment": one of "low", "medium", "high", "critical", "unknown", or "n/a" (only if security/political figure)
+- "affiliations": string[] (orgs, companies, groups, max 6)
+- "sources": string[] (where info came from, max 5)
+- "confidence": "high" | "medium" | "low" | "speculative"
+- "confidence_detail": string (1 sentence explaining why this confidence level — e.g. "Multiple corroborating web sources" or "Only inferred from limited data")
+- "globe_action": if a primary location is known, emit EXACTLY this string: [[ACTION:flyTo|LAT|LON|ALT|0|0]] where ALT=12000 (city) or 800000 (region).
+
+IMPORTANT:
+- If the person is NOT widely known (private individual, suspect with no public footprint), say so honestly. Do NOT invent biographies.
+- If data is thin or contradictory, flag uncertainty in confidence_detail.
+- Be concise but specific. Avoid vague filler.
+- Return ONLY the JSON object. No markdown, no explanation.`;
+
+    const userContent = `\n\nName: "${name}"\nAlias: "${alias || 'none'}"\nNationality: "${nationality || 'unknown'}"\nOccupation: "${occupation || 'unknown'}"\nOrganisation: "${organisation || 'unknown'}"\nLocation hint: "${location_hint || 'none'}"\n${webData}`;
+
+    const botHeaders = { 'Content-Type': 'application/json' };
+    if (OLLAMA_BOT_KEY) botHeaders['Authorization'] = `Bearer ${OLLAMA_BOT_KEY}`;
+
+    const ollamaRes = await fetch(`${OLLAMA_URL}/api/chat`, {
+      method: 'POST',
+      headers: botHeaders,
+      body: JSON.stringify({
+        model: OLLAMA_BOT_MODEL,
+        stream: false,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userContent },
+        ],
+      }),
+      signal: timeoutSignal(180_000),
+    });
+
+    if (!ollamaRes.ok) {
+      const errText = await ollamaRes.text();
+      throw new Error(`Ollama error ${ollamaRes.status}: ${errText.slice(0, 200)}`);
+    }
+
+    const ollamaData = await ollamaRes.json();
+    const raw = ollamaData.message?.content ?? '{}';
+
+    // Extract JSON even if wrapped in markdown
+    let parsed = {};
+    try {
+      const jsonMatch = raw.match(/\{[\s\S]*\}/);
+      const cleaned = jsonMatch ? jsonMatch[0] : raw;
+      parsed = JSON.parse(cleaned);
+    } catch {
+      parsed = {};
+    }
+
+    const actions = extractActions(raw);
+
+    res.json({
+      success: true,
+      name: parsed.name ?? name,
+      aliases: Array.isArray(parsed.aliases) ? parsed.aliases : [],
+      identity: parsed.identity ?? 'No identity information available.',
+      locations: Array.isArray(parsed.locations) ? parsed.locations : [],
+      threat_assessment: parsed.threat_assessment ?? 'unknown',
+      affiliations: Array.isArray(parsed.affiliations) ? parsed.affiliations : [],
+      sources: Array.isArray(parsed.sources) ? parsed.sources : [],
+      confidence: parsed.confidence ?? 'low',
+      confidence_detail: parsed.confidence_detail ?? '',
+      globe_action: actions.find(a => a.type === 'flyTo') || null,
+      raw: raw.slice(0, 3000),
+      timestamp: new Date().toISOString(),
+      model: `ollama/${OLLAMA_BOT_MODEL}`,
+      web_search_used: include_web,
+      web_results_found: webResultsFound,
+    });
+  } catch (err) {
+    console.error('[PERSON V2] Deep search error:', err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+// SPA fallback — must be last, after all API routes
 if (existsSync(DIST_DIR)) {
   app.get('/{*path}', (_req, res) => {
     res.sendFile(path.join(DIST_DIR, 'index.html'));
@@ -4492,13 +4713,14 @@ const isDirectRun = process.argv[1] && (
 );
 
 if (isDirectRun) {
-  server.listen(PORT, () => {
+  server.listen(PORT, '0.0.0.0', () => {
     console.log(`
-â•”â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•—
-â•‘   WORLDVIEW PROXY SERVER              â•‘
-â•‘   Port: ${PORT}                          â•‘
-â•‘   WebSocket: ws://localhost:${PORT}/ws    â•‘
-â•šâ•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+╔═══════════════════════════════════════
+║   WORLDVIEW PROXY SERVER              ║
+║   Port: ${PORT}                          ║
+║   Bind: 0.0.0.0:3001                      ║
+║   WebSocket: ws://<host>:${PORT}/ws       ║
+╚═══════════════════════════════════════╝
     `);
   });
 

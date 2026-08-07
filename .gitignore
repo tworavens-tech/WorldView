@@ -51,3 +51,4 @@ whatsapp-bridge/qr.png
 *.njsproj
 *.sln
 *.sw?
+whatsapp-bridge/vosk-model-de-tuda-0.6-900k.zip

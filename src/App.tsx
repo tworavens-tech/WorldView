@@ -19,6 +19,7 @@ import PersonsLayer from './components/layers/PersonsLayer';
 import MilitaryBasesLayer from './components/layers/MilitaryBasesLayer';
 import StrategicPointsLayer from './components/layers/StrategicPointsLayer';
 import PulsingMarkerLayer from './components/layers/PulsingMarkerLayer';
+import RFSimulationLayer from './components/layers/RFSimulationLayer';
 import type { PulsingMarker } from './components/layers/PulsingMarkerLayer';
 import type { AltitudeBand } from './components/layers/FlightLayer';
 import type { SatelliteCategory } from './components/layers/SatelliteLayer';
@@ -666,6 +667,7 @@ function App() {
         <MilitaryBasesLayer visible={layers.militaryBases} onSelect={setSelectedBase} />
         <StrategicPointsLayer visible={layers.strategicPoints} />
         <PulsingMarkerLayer marker={pulsingMarker} />
+        <RFSimulationLayer />
       </GlobeViewer>
 
       {/* Space Weather Status Bar */}

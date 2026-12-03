@@ -176,3 +176,11 @@ html, body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+.wv-rf-panel { position: fixed; z-index: 24; top: 40px; right: 14px; width: min(340px, calc(100vw - 28px)); max-height: calc(100vh - 116px); overflow: auto; color: #d8f3ff; background: rgba(7, 16, 24, .91); border: 1px solid rgba(0, 212, 255, .58); box-shadow: 0 0 20px rgba(0, 212, 255, .18); padding: 10px; font-size: 11px; line-height: 1.35; }
+.wv-rf-panel.collapsed { width:auto; max-height:none; padding:7px 9px; }.wv-rf-title { display:flex; justify-content:space-between; align-items:center; color:#00d4ff; font-weight:700; letter-spacing:.08em; }
+.wv-rf-title button, .wv-rf-fit { border:1px solid #00d4ff; color:#00d4ff; background:#071018; cursor:pointer; padding:3px 7px; font:inherit; }
+.wv-rf-status { margin:7px 0; color:#70f4b3; }.wv-rf-status.warn { color:#ffb454; }.wv-rf-meta,.wv-rf-note { color:#a8bbc5; margin:6px 0; }.wv-rf-fit { width:100%; margin:4px 0 8px; }
+.wv-rf-layer { border-top:1px solid rgba(0,212,255,.17); padding:6px 0; display:grid; grid-template-columns:1fr auto; gap:3px 7px; }.wv-rf-layer label { grid-column:1 / -1; cursor:pointer; }.wv-rf-layer input[type=range] { width:100%; accent-color:#00d4ff; }.wv-rf-legend { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:5px; color:#b6c8cf; }.wv-rf-legend span { display:flex; align-items:center; gap:3px; }.wv-rf-legend i { display:inline-block; width:9px; height:9px; border:1px solid #74858a; }
+.wv-rf-layers { max-height:260px; overflow:auto; padding-right:4px; }.wv-rf-link { border-top:1px solid rgba(0,212,255,.26); margin-top:6px; padding-top:7px; }.wv-rf-link select { max-width:180px; margin-left:5px; background:#071018; color:#d8f3ff; border:1px solid #39515c; }.wv-rf-metrics { margin-top:5px; color:#e0f8d7; }.wv-rf-contact { color:#78929e; font-size:10px; }.wv-rf-details { border-top:1px solid rgba(0,212,255,.2); margin-top:7px; padding-top:5px; color:#a8bbc5; }.wv-rf-details summary { color:#a8bbc5; cursor:pointer; }
+@media (max-width:768px) { .wv-rf-panel { top:auto; bottom:35px; right:8px; width:min(310px, calc(100vw - 16px)); max-height:42vh; } }

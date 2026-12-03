@@ -110,6 +110,27 @@ if (WORLDVIEW_API_KEY) {
   console.log('[AUTH] API key protection enabled');
 }
 
+// Fixed loopback-only integration point for RF-Mod-Sim. The browser cannot
+// select a target URL or forward credentials through this route. It is placed
+// after the optional /api authentication middleware so host policy applies.
+app.get('/api/rfsim/snapshot', async (_req, res) => {
+  try {
+    const response = await fetch('http://127.0.0.1:8000/api/host/snapshot', {
+      headers: { Accept: 'application/json' }, signal: timeoutSignal(120_000),
+    });
+    if (!response.ok) return res.status(502).json({ error: `RF simulation service returned ${response.status}` });
+    const maximum = 18 * 1024 * 1024;
+    const declared = Number(response.headers.get('content-length') || 0);
+    if (Number.isFinite(declared) && declared > maximum) return res.status(502).json({ error: 'RF simulation snapshot exceeds 18 MiB' });
+    const body = await response.arrayBuffer();
+    if (body.byteLength > maximum) return res.status(502).json({ error: 'RF simulation snapshot exceeds 18 MiB' });
+    return res.json(JSON.parse(new TextDecoder().decode(body)));
+  } catch (error) {
+    const detail = error instanceof Error ? error.name : 'request failed';
+    return res.status(503).json({ error: `RF simulation service unavailable (${detail})` });
+  }
+});
+
 // Serve built frontend (production)
 import { existsSync } from 'fs';
 if (existsSync(DIST_DIR)) {
@@ -4713,12 +4734,12 @@ const isDirectRun = process.argv[1] && (
 );
 
 if (isDirectRun) {
-  server.listen(PORT, '0.0.0.0', () => {
+  server.listen(PORT, process.env.HOST || '127.0.0.1', () => {
     console.log(`
 ╔═══════════════════════════════════════
 ║   WORLDVIEW PROXY SERVER              ║
 ║   Port: ${PORT}                          ║
-║   Bind: 0.0.0.0:3001                      ║
+║   Bind: ${process.env.HOST || '127.0.0.1'}:${PORT}                      ║
 ║   WebSocket: ws://<host>:${PORT}/ws       ║
 ╚═══════════════════════════════════════╝
     `);

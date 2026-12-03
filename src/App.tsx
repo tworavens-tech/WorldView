@@ -139,7 +139,7 @@ function App() {
     cctv: true,
     ships: false,
     zones: true,
-    heatmap: true,
+    heatmap: false,
     military: true,
     fires: true,
     naturalEvents: true,

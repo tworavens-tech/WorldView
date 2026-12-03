@@ -116,7 +116,7 @@ html, body {
 
 /* ── Mobile optimisations ── */
 @media (max-width: 768px) {
-  /* Globus nimmt 100% des sichtbaren Bereichs ─ keine Panel-Überlappung */
+  /* Globe uses the full visible area without panel overlap. */
   #cesiumContainer,
   .cesium-viewer,
   .cesium-viewer-cesiumWidgetContainer {
@@ -126,7 +126,7 @@ html, body {
     top: 0 !important;
   }
 
-  /* Scanline weg ─ kostet Performance auf Mobile */
+  /* Disable scanlines on mobile to save rendering work. */
   .scanline-overlay::after {
     display: none !important;
   }
@@ -183,4 +183,6 @@ html, body {
 .wv-rf-status { margin:7px 0; color:#70f4b3; }.wv-rf-status.warn { color:#ffb454; }.wv-rf-meta,.wv-rf-note { color:#a8bbc5; margin:6px 0; }.wv-rf-fit { width:100%; margin:4px 0 8px; }
 .wv-rf-layer { border-top:1px solid rgba(0,212,255,.17); padding:6px 0; display:grid; grid-template-columns:1fr auto; gap:3px 7px; }.wv-rf-layer label { grid-column:1 / -1; cursor:pointer; }.wv-rf-layer input[type=range] { width:100%; accent-color:#00d4ff; }.wv-rf-legend { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:5px; color:#b6c8cf; }.wv-rf-legend span { display:flex; align-items:center; gap:3px; }.wv-rf-legend i { display:inline-block; width:9px; height:9px; border:1px solid #74858a; }
 .wv-rf-layers { max-height:260px; overflow:auto; padding-right:4px; }.wv-rf-link { border-top:1px solid rgba(0,212,255,.26); margin-top:6px; padding-top:7px; }.wv-rf-link select { max-width:180px; margin-left:5px; background:#071018; color:#d8f3ff; border:1px solid #39515c; }.wv-rf-metrics { margin-top:5px; color:#e0f8d7; }.wv-rf-contact { color:#78929e; font-size:10px; }.wv-rf-details { border-top:1px solid rgba(0,212,255,.2); margin-top:7px; padding-top:5px; color:#a8bbc5; }.wv-rf-details summary { color:#a8bbc5; cursor:pointer; }
+.wv-rf-views { display:flex; flex-wrap:wrap; gap:4px; margin:7px 0; }.wv-rf-views button { background:#111d24; border:1px solid #36515d; color:#c9e8f1; padding:3px 6px; font:inherit; cursor:pointer; }.wv-rf-views button.active { border-color:#00d4ff; color:#00d4ff; background:#092833; }.wv-rf-view-description { color:#a8bbc5; margin:3px 0 7px; }.wv-rf-assessment { display:grid; grid-template-columns:10px auto 1fr; gap:4px; align-items:start; margin:5px 0; }.wv-rf-assessment i,.wv-rf-status-legend i { width:9px; height:9px; margin-top:3px; border:1px solid #a8bbc5; }.wv-rf-assessment span { color:#b7c8ce; }.wv-rf-margin { display:grid; grid-template-columns:1fr; gap:2px; margin:6px 0; }.wv-rf-margin b { height:5px; background:#49db79; border-radius:3px; }.wv-rf-margin b.jammed { background:#ef5d57; }.wv-rf-budget { color:#b5cbd4; margin-top:6px; }.wv-rf-budget summary { cursor:pointer; color:#8bdaf0; }.wv-rf-budget table { width:100%; border-collapse:collapse; margin:4px 0; }.wv-rf-budget th { text-align:left; font-weight:400; }.wv-rf-budget td { text-align:right; color:#e5f7e9; }.wv-rf-curve { width:100%; height:50px; background:#071018; border:1px solid #24414c; }.wv-rf-status-legend { display:grid; gap:3px; color:#b7c8ce; font-size:10px; margin:7px 0; }.wv-rf-status-legend span { display:flex; gap:4px; }.wv-rf-group { border-top:1px solid rgba(0,212,255,.17); }.wv-rf-group summary { color:#9ddfe9; cursor:pointer; padding:5px 0; }.wv-rf-layer small { grid-column:1/-1; color:#96aab1; }.wv-rf-scale { color:#6ed7dc !important; }
+.wv-rf-axis { height:16px; position:relative; font-size:9px; color:#9db0b9; display:flex; justify-content:space-between; }.wv-rf-axis span { position:absolute; transform:translateX(-50%); top:0; }.wv-rf-axis span:first-child { left:0; transform:none; }.wv-rf-axis span:last-child { right:0; left:auto; transform:none; }.wv-rf-axis .reserve { color:#f3bf4f; top:8px; }.wv-rf-active-legend { display:flex; flex-wrap:wrap; gap:4px; font-size:10px; margin:5px 0; }.wv-rf-active-legend span { display:flex; gap:3px; color:#c4d8df; }.wv-rf-active-legend i { display:block; width:9px; height:9px; margin-top:2px; border:1px solid #a8bbc5; }.wv-rf-ems-link { display:block; color:#5eead4; border-top:1px solid rgba(0,212,255,.2); padding-top:6px; margin-top:6px; }
 @media (max-width:768px) { .wv-rf-panel { top:auto; bottom:35px; right:8px; width:min(310px, calc(100vw - 16px)); max-height:42vh; } }

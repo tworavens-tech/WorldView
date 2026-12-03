@@ -192,7 +192,7 @@ function buildFlightDescription(f: Flight): string {
     <p><b>Aircraft:</b> ${f.description || f.aircraftType || 'Unknown'}</p>
     <p><b>Operator:</b> ${f.operator || f.airline || 'N/A'}</p>
     <p><b>Route:</b> ${f.originAirport || '?'} → ${f.destAirport || '?'}</p>
-    <p><b>Altitude:</b> ${f.altitudeFeet.toLocaleString()} ft (${Math.round(f.altitude).toLocaleString()} m)</p>
+    <p><b>Altitude:</b> ${f.altitudeFeet.toLocaleString('en-US')} ft (${Math.round(f.altitude).toLocaleString('en-US')} m)</p>
     <p><b>Speed:</b> ${f.velocityKnots ?? 'N/A'} kt</p>
     <p><b>Heading:</b> ${f.heading != null ? Math.round(f.heading) + '°' : 'N/A'}</p>
     <p><b>Squawk:</b> ${f.squawk || 'N/A'}</p>

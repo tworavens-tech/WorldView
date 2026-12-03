@@ -69,7 +69,7 @@ export default function LocationSearch({ onFlyTo }: LocationSearchProps) {
           value={query}
           onChange={handleChange}
           onFocus={() => setOpen(true)}
-          placeholder="Ort suchen..."
+          placeholder="Search for a place..."
           style={{
             flex: 1, background: 'transparent', color: '#d1d5db', fontSize: '11px',
             fontFamily: 'monospace', padding: '5px 0', border: 'none', outline: 'none',

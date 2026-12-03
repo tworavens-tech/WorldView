@@ -50,7 +50,7 @@ export default function VoiceCommand({ onTranscript, disabled }: VoiceCommandPro
     const recognition = new SR();
     recognition.continuous = false;
     recognition.interimResults = true;
-    recognition.lang = 'de-DE';
+    recognition.lang = 'en-US';
     recognition.maxAlternatives = 1;
 
     recognition.onstart = () => setListening(true);
@@ -104,7 +104,7 @@ export default function VoiceCommand({ onTranscript, disabled }: VoiceCommandPro
         onTouchStart={(e) => { e.preventDefault(); if (!listening) startListening(); }}
         onTouchEnd={(e) => { e.preventDefault(); if (listening) stopListening(); }}
         disabled={disabled}
-        title={listening ? 'Loslassen zum Senden' : 'Halten zum Sprechen'}
+        title={listening ? 'Release to send' : 'Hold to speak'}
         style={{
           padding: '5px 8px',
           background: listening ? 'rgba(239,68,68,0.25)' : 'rgba(34,211,238,0.08)',

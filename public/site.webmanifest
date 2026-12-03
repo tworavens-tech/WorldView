@@ -9,7 +9,7 @@
   "theme_color": "#0A0A0A",
   "orientation": "any",
   "scope": "/",
-  "lang": "de",
+  "lang": "en",
   "categories": ["utilities", "navigation"],
   "icons": [
     {
@@ -29,21 +29,21 @@
     {
       "name": "Live Flights",
       "short_name": "Flights",
-      "description": "27.000+ Flugzeuge live",
+      "description": "27,000+ live aircraft",
       "url": "/?layer=flights",
       "icons": [{ "src": "/favicon.svg", "sizes": "any" }]
     },
     {
       "name": "Satellites",
       "short_name": "Sats",
-      "description": "Satelliten-Tracking live",
+      "description": "Live satellite tracking",
       "url": "/?layer=satellites",
       "icons": [{ "src": "/favicon.svg", "sizes": "any" }]
     },
     {
       "name": "AI Chat",
       "short_name": "AI",
-      "description": "WorldView KI-Assistent",
+      "description": "WorldView AI assistant",
       "url": "/?chat=open",
       "icons": [{ "src": "/favicon.svg", "sizes": "any" }]
     }

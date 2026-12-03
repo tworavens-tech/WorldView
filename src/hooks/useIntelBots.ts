@@ -173,7 +173,7 @@ async function botFires(): Promise<IntelFeedItem[]> {
   if (data.disabled) return [];
   const count = (data.fires || []).length;
   if (count === 0) return [];
-  return [{ id: makeId(`fires-${count}`), time: now(), type: 'fire', message: `NASA FIRMS: ${count.toLocaleString()} active thermal anomalies`, severity: count > 1000 ? 'high' : 'medium' }];
+  return [{ id: makeId(`fires-${count}`), time: now(), type: 'fire', message: `NASA FIRMS: ${count.toLocaleString('en-US')} active thermal anomalies`, severity: count > 1000 ? 'high' : 'medium' }];
 }
 
 async function botNaturalEvents(): Promise<IntelFeedItem[]> {

@@ -51,17 +51,17 @@ export function IntelligencePanel({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      setMessages([...history, { role: 'assistant', content: data.reply || data.analysis || '(keine Antwort)' }]);
+      setMessages([...history, { role: 'assistant', content: data.reply || data.analysis || '(no response)' }]);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setMessages([...history, { role: 'assistant', content: `Fehler: ${msg}` }]);
+      setMessages([...history, { role: 'assistant', content: `Error: ${msg}` }]);
     } finally {
       setLoading(false);
     }
   }, [input, loading, messages]);
 
   const handleAnalyzeEntity = useCallback(async (entity: Entity) => {
-    const query = `Analysiere ${entity.name} (${entity.type}) bei ${entity.latitude.toFixed(2)}, ${entity.longitude.toFixed(2)}`;
+    const query = `Analyze ${entity.name} (${entity.type}) at ${entity.latitude.toFixed(2)}, ${entity.longitude.toFixed(2)}`;
     const userMsg: Message = { role: 'user', content: query };
     setMessages(prev => [...prev, userMsg]);
     setLoading(true);
@@ -81,14 +81,14 @@ export function IntelligencePanel({
 
       const parts: string[] = [];
       if (data.analysis) parts.push(data.analysis);
-      if (data.risk) parts.push(`Risiko: ${data.risk.toUpperCase()}`);
-      if (data.flags?.length) parts.push(`Warnungen: ${data.flags.join(', ')}`);
-      if (data.recommendations?.length) parts.push(`Empfehlungen: ${data.recommendations.join(', ')}`);
+      if (data.risk) parts.push(`Risk: ${data.risk.toUpperCase()}`);
+      if (data.flags?.length) parts.push(`Warnings: ${data.flags.join(', ')}`);
+      if (data.recommendations?.length) parts.push(`Recommendations: ${data.recommendations.join(', ')}`);
 
-      setMessages(prev => [...prev, { role: 'assistant', content: parts.join('\n\n') || '(keine Analyse)' }]);
+      setMessages(prev => [...prev, { role: 'assistant', content: parts.join('\n\n') || '(no analysis)' }]);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setMessages(prev => [...prev, { role: 'assistant', content: `Fehler: ${msg}` }]);
+      setMessages(prev => [...prev, { role: 'assistant', content: `Error: ${msg}` }]);
     } finally {
       setLoading(false);
     }
@@ -103,7 +103,7 @@ export function IntelligencePanel({
       {/* Header */}
       <div className="border-b border-cyan-500/20 p-3 flex-shrink-0">
         <h2 className="text-cyan-400 text-sm font-mono">INTELLIGENCE CENTER</h2>
-        <p className="text-xs text-gray-400">Entity Tracking & KI-Analyse</p>
+        <p className="text-xs text-gray-400">Entity Tracking & AI Analysis</p>
       </div>
 
       {/* Tabs */}
@@ -118,7 +118,7 @@ export function IntelligencePanel({
                 : 'text-gray-400 hover:text-cyan-300'
             }`}
           >
-            {tab === 'ai' ? 'KI CHAT' : tab.toUpperCase()}
+            {tab === 'ai' ? 'AI CHAT' : tab.toUpperCase()}
           </button>
         ))}
       </div>
@@ -130,7 +130,7 @@ export function IntelligencePanel({
           <div className="space-y-3">
             <input
               type="text"
-              placeholder="Schiffe, Flüge, MMSI, Callsign suchen..."
+              placeholder="Search ships, flights, MMSI, or callsign..."
               value={searchQuery}
               onChange={(e) => handleSearch(e.target.value)}
               className="w-full px-2 py-1 bg-gray-900 border border-cyan-500/30 text-cyan-300 text-xs rounded focus:outline-none focus:border-cyan-400"
@@ -142,20 +142,20 @@ export function IntelligencePanel({
                 onChange={(e) => setFilter({ ...filter, type: (e.target.value as Entity['type']) || undefined })}
                 className="px-2 py-1 bg-gray-900 border border-cyan-500/30 text-cyan-300 rounded focus:outline-none"
               >
-                <option value="">Alle Typen</option>
-                <option value="ship">Schiffe</option>
-                <option value="flight">Flüge</option>
+                <option value="">All types</option>
+                <option value="ship">Ships</option>
+                <option value="flight">Flights</option>
               </select>
               <input
                 type="text"
-                placeholder="Ländercode..."
+                placeholder="Country code..."
                 onChange={(e) => setFilter({ ...filter, country: e.target.value || undefined })}
                 className="px-2 py-1 bg-gray-900 border border-cyan-500/30 text-cyan-300 rounded focus:outline-none text-xs"
               />
             </div>
 
             <div className="space-y-1">
-              <p className="text-cyan-400 text-xs font-mono">{results.length} ENTITÄTEN GEFUNDEN</p>
+              <p className="text-cyan-400 text-xs font-mono">{results.length} ENTITIES FOUND</p>
               {results.slice(0, 8).map((entity) => (
                 <div
                   key={entity.id}
@@ -181,7 +181,7 @@ export function IntelligencePanel({
             <div className="flex-1 overflow-y-auto space-y-2" style={{ minHeight: 0 }}>
               {messages.length === 0 && (
                 <p style={{ color: '#374151', fontSize: '11px', fontFamily: 'monospace', fontStyle: 'italic' }}>
-                  Frag mich über Regionen, Konflikte, Flugbewegungen oder aktuelle Bedrohungslagen.
+                  Ask about regions, conflicts, flight activity, or current threat conditions.
                 </p>
               )}
               {messages.map((m, i) => (
@@ -209,7 +209,7 @@ export function IntelligencePanel({
               {loading && (
                 <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
                   <div style={{ padding: '6px 10px', borderRadius: '3px', fontSize: '11px', fontFamily: 'monospace', background: '#0d1117', color: '#22d3ee', border: '1px solid rgba(255,255,255,0.06)', animation: 'pulse 1.5s ease-in-out infinite' }}>
-                    &#x2B21; Analysiere...
+                    &#x2B21; Analyzing...
                   </div>
                 </div>
               )}
@@ -223,7 +223,7 @@ export function IntelligencePanel({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
-                placeholder="Anfrage eingeben..."
+                placeholder="Enter a question..."
                 style={{
                   flex: 1, background: '#0d1117', color: '#d1d5db', fontSize: '11px', fontFamily: 'monospace',
                   padding: '5px 8px', borderRadius: '2px', border: '1px solid rgba(255,255,255,0.08)', outline: 'none',
@@ -243,7 +243,7 @@ export function IntelligencePanel({
                   letterSpacing: '0.05em', transition: 'all 0.15s',
                 }}
               >
-                SENDEN
+                SEND
               </button>
             </div>
 
@@ -252,7 +252,7 @@ export function IntelligencePanel({
                 onClick={() => setMessages([])}
                 style={{ color: '#4b5563', fontSize: '9px', fontFamily: 'monospace', cursor: 'pointer', background: 'none', border: 'none', padding: 0 }}
               >
-                VERLAUF LÖSCHEN
+                CLEAR HISTORY
               </button>
             )}
           </div>

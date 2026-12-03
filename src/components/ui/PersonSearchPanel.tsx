@@ -395,7 +395,7 @@ export default function PersonSearchPanel({ onClose, onAction }: PersonSearchPan
             {/* Meta */}
             <div className="border-t border-cyan-500/10 pt-2 text-[10px] text-cyan-400/30 flex justify-between">
               <span>Model: {result.model}</span>
-              <span>{new Date(result.timestamp).toLocaleString()}</span>
+              <span>{new Date(result.timestamp).toLocaleString('en-US')}</span>
             </div>
           </div>
         )}

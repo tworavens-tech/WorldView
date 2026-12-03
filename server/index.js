@@ -408,7 +408,7 @@ function generateSyntheticRoads(bbox) {
     const lon = bbox.west + i * gridStep;
     roads.push({
       id: `synth-ns-${i}`,
-      name: i % 2 === 0 ? 'Hauptstraße' : 'Nebenstraße',
+      name: i % 2 === 0 ? 'Main road' : 'Side road',
       highway: i % 2 === 0 ? 'primary' : 'secondary',
       maxspeed: i % 2 === 0 ? 50 : 30,
       geometry: [
@@ -424,7 +424,7 @@ function generateSyntheticRoads(bbox) {
     const lat = bbox.south + i * gridStep;
     roads.push({
       id: `synth-ew-${i}`,
-      name: i % 2 === 0 ? 'Querstraße' : 'Seitenweg',
+      name: i % 2 === 0 ? 'Cross street' : 'Side lane',
       highway: i % 2 === 0 ? 'secondary' : 'tertiary',
       maxspeed: i % 2 === 0 ? 40 : 30,
       geometry: [
@@ -444,7 +444,7 @@ function generateSyntheticRoads(bbox) {
       const lon2 = bbox.east - gridStep;
       roads.push({
         id: `synth-diag-${i}`,
-        name: 'Verbindungsstraße',
+        name: 'Connecting road',
         highway: 'tertiary',
         maxspeed: 30,
         geometry: [
@@ -3716,7 +3716,7 @@ app.post('/api/ai/analyze', async (req, res) => {
     if (!query) return res.status(400).json({ error: 'query required' });
 
     const systemPrompt = `You are a tactical intelligence analyst for a real-time global monitoring system called WorldView.
-Analyze the entity data provided and return a JSON object with exactly these fields:
+Write all analysis, flags, and recommendations in English. Analyze the entity data provided and return a JSON object with exactly these fields:
 - "analysis": string (2-4 sentences, professional intelligence assessment)
 - "risk": one of "low", "medium", "high", "critical"
 - "flags": array of strings (specific anomalies or concerns, max 5)
@@ -3816,7 +3816,7 @@ GLOBE CONTROL — embed actions in responses using this exact syntax (one per li
 [[ACTION:highlightZone|LAT|LON|RADIUS_KM|LABEL]]
 [[ACTION:sectorAnalysis|LAT|LON|RADIUS_KM]]
 
-RULES: Actions on own lines inside [[ACTION:...]]. Never wrap in markdown code blocks. Use them whenever user asks to navigate, zoom, focus, or toggle data. Auto-mode: execute immediately; no confirmation UI. German for location names unless user switches language. Default altitude zoom: 12000 m (city), 800000 m (region), 15000000 m (global). If unsure of coordinates, use approximate center of named area.
+RULES: Actions on own lines inside [[ACTION:...]]. Never wrap in markdown code blocks. Use them whenever user asks to navigate, zoom, focus, or toggle data. Auto-mode: execute immediately; no confirmation UI. Use English for responses, explanations, and action labels. Use common English place names where available. Default altitude zoom: 12000 m (city), 800000 m (region), 15000000 m (global). If unsure of coordinates, use approximate center of named area.
 LIVE DATA: >27k flights, ~2700 mil aircraft, AIS vessels, USGS seismic, NASA FIRMS, NOAA space weather, ACLED conflicts, ~350 satellites, 3000+ CCTV, ~360 INTERPOL wanted.
 STRATEGIC: NATO: Ramstein, Lakenheath, Incirlik, Al Udeid, Diego Garcia, Humphreys, Kadena, Andersen. Russia: Hmeimim/Tartus, Engels, Severomorsk, Kaliningrad. China: Sanya, Fiery Cross/Subi/Mischief, PLA Djibouti. Nukes: USA,RU,CN,UK,FR,IN,PK,IL,KP. Conflicts: Ukraine, Gaza, Sudan, Myanmar, Yemen, Sahel. Chokepoints: Hormuz, Taiwan, Bab-el-Mandeb, Black Sea, GIUK.
 DOCTRINE: Be direct, analytical, NATO/IC terminology. Assess threats. Identify patterns. Reference coordinates. No speculation. Flag outdated info.${recentHeadlines.length > 0 ? `\n\nRECENT INTEL:\n${recentHeadlines.join('\n')}` : ''}${searchContext}`;
@@ -3838,8 +3838,8 @@ DOCTRINE: Be direct, analytical, NATO/IC terminology. Assess threats. Identify p
     if (!ollamaChatRes.ok) {
       const errText = await ollamaChatRes.text();
       let friendly = `Ollama ${ollamaChatRes.status}`;
-      if (ollamaChatRes.status === 401) friendly = 'API-Key ungÃ¼ltig. Server-Konfiguration prÃ¼fen.';
-      else if (ollamaChatRes.status >= 500) friendly = 'Ollama-Server nicht erreichbar. LÃ¤uft Ollama?';
+      if (ollamaChatRes.status === 401) friendly = 'Invalid API key. Check the server configuration.';
+      else if (ollamaChatRes.status >= 500) friendly = 'Ollama server unavailable. Check that Ollama is running.';
       throw new Error(friendly + (errText ? ` (${errText.slice(0, 120)})` : ''));
     }
     const ollamaChatData = await ollamaChatRes.json();
@@ -3858,7 +3858,7 @@ app.get('/api/geocode', async (req, res) => {
     const { q } = req.query;
     if (!q) return res.status(400).json({ error: 'q required' });
     if (GOOGLE_SERVER_API_KEY) {
-      const gUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(q)}&key=${encodeURIComponent(GOOGLE_SERVER_API_KEY)}`;
+      const gUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(q)}&language=en&key=${encodeURIComponent(GOOGLE_SERVER_API_KEY)}`;
       const gRes = await fetch(gUrl, { signal: timeoutSignal(8000) });
       if (!gRes.ok) throw new Error(`Google Geocoding ${gRes.status}`);
       const gData = await gRes.json();
@@ -3872,7 +3872,7 @@ app.get('/api/geocode', async (req, res) => {
       }
     }
 
-    const nUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=5`;
+    const nUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=5&accept-language=en`;
     const nRes = await fetch(nUrl, {
       headers: { 'User-Agent': 'WorldView/1.0 (tactical dashboard)' },
       signal: timeoutSignal(8000),
@@ -3904,7 +3904,7 @@ app.get('/api/google/places', async (req, res) => {
     const bias = Number.isFinite(lat) && Number.isFinite(lon) && lat !== 0 && lon !== 0
       ? `&locationbias=circle:${radius}@${lat},${lon}`
       : '';
-    const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(q)}${bias}&key=${encodeURIComponent(GOOGLE_SERVER_API_KEY)}`;
+    const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(q)}${bias}&language=en&key=${encodeURIComponent(GOOGLE_SERVER_API_KEY)}`;
     const r = await fetch(url, { signal: timeoutSignal(10000) });
     if (!r.ok) throw new Error(`Google Places ${r.status}`);
     const data = await r.json();
@@ -3936,7 +3936,7 @@ app.get('/api/google/directions', async (req, res) => {
     const url =
       `https://maps.googleapis.com/maps/api/directions/json?origin=${encodeURIComponent(origin)}` +
       `&destination=${encodeURIComponent(destination)}&mode=${encodeURIComponent(mode)}` +
-      `&departure_time=now&traffic_model=best_guess&key=${encodeURIComponent(GOOGLE_SERVER_API_KEY)}`;
+      `&departure_time=now&traffic_model=best_guess&language=en&key=${encodeURIComponent(GOOGLE_SERVER_API_KEY)}`;
     const r = await fetch(url, { signal: timeoutSignal(12000) });
     if (!r.ok) throw new Error(`Google Directions ${r.status}`);
     const data = await r.json();
@@ -3965,7 +3965,7 @@ app.get('/api/google/routes', async (req, res) => {
       travelMode: 'DRIVE',
       routingPreference: 'TRAFFIC_AWARE',
       computeAlternativeRoutes: true,
-      languageCode: 'de',
+      languageCode: 'en',
       units: 'METRIC',
     };
 
@@ -4015,7 +4015,7 @@ app.get('/api/google/staticmap', async (req, res) => {
     if (!center) return res.status(400).json({ error: 'center required' });
     const url =
       `https://maps.googleapis.com/maps/api/staticmap?center=${encodeURIComponent(center)}` +
-      `&zoom=${encodeURIComponent(zoom)}&size=${encodeURIComponent(size)}&maptype=roadmap` +
+      `&zoom=${encodeURIComponent(zoom)}&size=${encodeURIComponent(size)}&maptype=roadmap&language=en` +
       `&key=${encodeURIComponent(GOOGLE_SERVER_API_KEY)}`;
     const r = await fetch(url, { signal: timeoutSignal(10000) });
     if (!r.ok) throw new Error(`Google Static Maps ${r.status}`);
@@ -4069,7 +4069,7 @@ app.get('/api/google/traffic-session', async (_req, res) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         mapType: 'roadmap',
-        language: 'de-DE',
+        language: 'en-US',
         region: 'DE',
         layerTypes: ['layerTraffic'],
       }),
@@ -4494,7 +4494,7 @@ app.post('/api/person/deep-search', async (req, res) => {
     if (!name && !query) return res.status(400).json({ error: 'name or query required' });
     const searchQuery = name ?? query;
 
-    const systemPrompt = `You are a deep research analyst for a tactical intelligence platform called WorldView. Your task is to conduct thorough open-source intelligence (OSINT) research on a person.
+    const systemPrompt = `You are a deep research analyst for a tactical intelligence platform called WorldView. Write your report in English. Your task is to conduct thorough open-source intelligence (OSINT) research on a person.
 
 When given a name, search your knowledge base and provide a structured JSON response with:
 - "name": string — full known name
@@ -4625,7 +4625,7 @@ app.post('/api/person/deep-search-v2', async (req, res) => {
     }
 
     // Step 2: Build enhanced system prompt
-    const systemPrompt = `You are an expert OSINT analyst for a tactical intelligence platform. You investigate individuals — public figures, private persons, suspects, or unknown persons. Use ALL context provided: web snippets, aliases, nationality, occupation, organisation, and location hints.
+    const systemPrompt = `You are an expert OSINT analyst for a tactical intelligence platform. Write your report in English. You investigate individuals — public figures, private persons, suspects, or unknown persons. Use ALL context provided: web snippets, aliases, nationality, occupation, organisation, and location hints.
 
 Your output must be valid JSON:
 - "name": string (most probable full name)

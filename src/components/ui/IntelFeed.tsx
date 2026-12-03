@@ -81,7 +81,7 @@ export default function IntelFeed({ items, isMobile = false, onItemClick }: Inte
       <div
         key={item.id}
         onClick={clickable ? () => onItemClick!(item) : undefined}
-        title={hasLocation ? `📍 ${item.lat?.toFixed(2)}, ${item.lon?.toFixed(2)} — Klicken zum Fliegen` : undefined}
+        title={hasLocation ? `📍 ${item.lat?.toFixed(2)}, ${item.lon?.toFixed(2)} — Click to fly there` : undefined}
         style={{ cursor: clickable ? 'pointer' : 'default' }}
         className={`flex gap-2 py-0.5 leading-tight group transition-colors rounded
           ${isMobile ? 'py-1.5 text-[11px]' : 'text-[9px]'}

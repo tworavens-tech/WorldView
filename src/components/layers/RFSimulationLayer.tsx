@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Color, GeoJsonDataSource, Rectangle,
-  SingleTileImageryProvider, TextureMagnificationFilter, TextureMinificationFilter,
+  PolylineDashMaterialProperty, SingleTileImageryProvider, TextureMagnificationFilter, TextureMinificationFilter,
 } from 'cesium';
 import { useCesium } from 'resium';
 
@@ -11,12 +11,17 @@ type RFLink = Record<string, unknown>;
 type RFLayer = {
   id: string; title: string; kind: string; units: string; visible?: boolean; opacity?: number;
   legend?: Array<{ color: string; label: string }>; metadata?: Record<string, unknown>;
-  geojson?: FeatureCollection; image_data_url?: string; bounds?: Bounds;
+  geojson?: FeatureCollection; image_data_url?: string; bounds?: Bounds; group?: string; description?: string; scale_note?: string;
 };
+type ViewPreset = { id: string; label: string; description: string; layer_ids: string[] };
+type StatusLegend = { id: string; label: string; color: string; description: string };
+type LinkAssessment = { id: string; label: string; color: string; reason: string };
 type Snapshot = {
   schema_version: string; snapshot_id: string; revision: number; generated_at: string;
   scenario_name: string; model: string; provenance: string; bounds: Bounds; terrain?: Record<string, unknown>;
-  notes?: string[]; links?: RFLink[]; layers: RFLayer[];
+  notes?: string[]; links?: RFLink[]; layers: RFLayer[]; view_presets?: ViewPreset[]; default_view?: string;
+  status_legend?: StatusLegend[]; asset_legend?: Array<{ id: string; label: string; color: string }>;
+  model_summary?: { source?: string; description?: string };
 };
 
 const POLL_MS = 15_000;
@@ -33,6 +38,31 @@ export function mergeLayerSettings<T>(previous: Record<string, T>, layers: RFLay
     if (!(layer.id in next)) { next[layer.id] = value(layer); changed = true; }
   }
   return changed ? next : previous;
+}
+export function presetLayers(preset: ViewPreset | undefined, link: RFLink | undefined): string[] {
+  if (!preset) return [];
+  const overrides = link?.view_layer_ids as Record<string, string[]> | undefined;
+  return overrides?.[preset.id] ?? preset.layer_ids;
+}
+const asNum = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
+const statusClass = (id: unknown) => `rf-status-${String(id ?? 'unknown').replace(/[^a-z0-9_-]/gi, '').toLowerCase()}`;
+type CurvePoint = { distance_km?: unknown; margin_db?: unknown };
+export function curveSegments(points: CurvePoint[] | undefined, reserve: unknown) {
+  const runs: Array<Array<{ x: number; y: number }>> = []; let run: Array<{ x: number; y: number }> = [];
+  for (const point of points ?? []) {
+    const x = asNum(point.distance_km), y = asNum(point.margin_db);
+    if (x === null || y === null) { if (run.length) runs.push(run); run = []; }
+    else run.push({ x, y });
+  }
+  if (run.length) runs.push(run);
+  const valid = runs.flat();
+  const values = valid.map(point => point.y).concat([0, asNum(reserve) ?? 0]);
+  if (valid.length < 2) return { paths: [] as string[], minX: 0, maxX: 1, minY: -1, maxY: 1 };
+  const minX = Math.min(...valid.map(point => point.x)); const maxX = Math.max(...valid.map(point => point.x));
+  const minY = Math.min(...values); const maxY = Math.max(...values); const pad = Math.max(1, (maxY - minY) * .12);
+  const dx = Math.max(.001, maxX - minX); const dy = Math.max(.001, maxY - minY + pad * 2);
+  const paths = runs.filter(points => points.length >= 2).map(points => points.map(point => `${((point.x - minX) / dx * 190 + 5).toFixed(1)},${(47 - (point.y - minY + pad) / dy * 42).toFixed(1)}`).join(' '));
+  return { paths, minX, maxX, minY: minY - pad, maxY: maxY + pad };
 }
 
 function RenderedRF({ snapshot, enabled, opacity, onError }: { snapshot: Snapshot | null; enabled: Record<string, boolean>; opacity: Record<string, number>; onError: (message: string) => void }) {
@@ -57,7 +87,12 @@ function RenderedRF({ snapshot, enabled, opacity, onError }: { snapshot: Snapsho
         if (cancelled || !enabled[layer.id]) continue;
         const alpha = Math.max(0, Math.min(1, opacity[layer.id] ?? layer.opacity ?? .25));
         if (layer.geojson?.type === 'FeatureCollection') {
-          const dataSource = await GeoJsonDataSource.load(layer.geojson as any, {
+          const filtered = { ...layer.geojson, features: layer.geojson.features.filter((feature: any) => {
+            const sourceLayer = feature?.properties?.source_layer;
+            return !sourceLayer || enabled[String(sourceLayer)];
+          }) };
+          if (!filtered.features.length) continue;
+          const dataSource = await GeoJsonDataSource.load(filtered as any, {
             clampToGround: true,
             stroke: Color.fromCssColorString('#34d399').withAlpha(alpha),
             fill: Color.fromCssColorString('#f59e0b').withAlpha(alpha * .35),
@@ -71,7 +106,7 @@ function RenderedRF({ snapshot, enabled, opacity, onError }: { snapshot: Snapsho
             if (color) {
               const parsed = Color.fromCssColorString(color).withAlpha(alpha);
               const drawable = entity as any;
-              if (drawable.polyline) { drawable.polyline.material = parsed; drawable.polyline.width = 3; drawable.polyline.clampToGround = true; }
+              if (drawable.polyline) { drawable.polyline.material = props?.dashed?.getValue?.() ? new PolylineDashMaterialProperty({ color: parsed }) : parsed; drawable.polyline.width = 3; drawable.polyline.clampToGround = true; }
               if (drawable.polygon) { drawable.polygon.material = parsed.withAlpha(alpha * .30); drawable.polygon.outlineColor = parsed; drawable.polygon.height = 0; }
               if (drawable.point) drawable.point.color = parsed;
               if (drawable.billboard) { drawable.billboard.color = parsed; drawable.billboard.scale = .72; }
@@ -114,6 +149,7 @@ export default function RFSimulationLayer() {
   const [collapsed, setCollapsed] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const [lastContact, setLastContact] = useState('');
+  const [selectedView, setSelectedView] = useState('');
   const requestRef = useRef<AbortController | null>(null);
   const fittedRef = useRef(false);
   const snapshotRef = useRef<Snapshot | null>(null);
@@ -127,13 +163,19 @@ export default function RFSimulationLayer() {
       const incoming = await response.json() as Snapshot;
       if (incoming.schema_version !== '1' || !Array.isArray(incoming.layers) || !validBounds(incoming.bounds) || incoming.provenance !== 'simulated') throw new Error('RF gateway returned an invalid simulation snapshot');
       if (snapshotRef.current?.snapshot_id !== incoming.snapshot_id) {
+        const firstSnapshot = !snapshotRef.current;
         snapshotRef.current = incoming;
         setSnapshot(incoming);
-        setEnabled(previous => mergeLayerSettings(previous, incoming.layers, layer => layer.visible ?? true));
+        const initialPreset = incoming.view_presets?.find(view => view.id === incoming.default_view) ?? incoming.view_presets?.[0];
+        if (firstSnapshot && initialPreset) {
+          const ids = new Set(presetLayers(initialPreset, incoming.links?.[0]));
+          setEnabled(Object.fromEntries(incoming.layers.map(layer => [layer.id, ids.has(layer.id)])));
+          setSelectedView(initialPreset.id);
+        } else setEnabled(previous => mergeLayerSettings(previous, incoming.layers, layer => layer.visible ?? true));
         setOpacity(previous => mergeLayerSettings(previous, incoming.layers, layer => layer.opacity ?? .25));
       }
-      setLastContact(new Date().toLocaleTimeString());
-      setMessage(`Simulated · revision ${incoming.revision} · generated ${new Date(incoming.generated_at).toLocaleTimeString()}`);
+      setLastContact(new Date().toLocaleTimeString('en-US'));
+      setMessage(`Simulated · revision ${incoming.revision} · generated ${new Date(incoming.generated_at).toLocaleTimeString('en-US')}`);
     } catch (error) {
       if (!controller.signal.aborted) setMessage(snapshotRef.current ? `Stale simulation · ${(error as Error).message}` : `RF simulation unavailable · ${(error as Error).message}`);
     } finally { if (requestRef.current === controller) requestRef.current = null; }
@@ -148,6 +190,32 @@ export default function RFSimulationLayer() {
   useEffect(() => { load(); const timer = window.setInterval(load, POLL_MS); return () => { window.clearInterval(timer); requestRef.current?.abort(); requestRef.current = null; }; }, [load]);
   useEffect(() => { if (snapshot && viewer && !viewer.isDestroyed() && !fittedRef.current) { fit(); fittedRef.current = true; } }, [snapshot, viewer, fit]);
   const activeLink = snapshot?.links?.[Math.min(selected, Math.max(0, (snapshot.links?.length ?? 1) - 1))];
+  const activePreset = snapshot?.view_presets?.find(view => view.id === selectedView);
+  const applyPreset = (presetId: string, linkIndex = selected) => {
+    if (!snapshot) return;
+    const preset = snapshot.view_presets?.find(view => view.id === presetId);
+    const link = snapshot.links?.[linkIndex];
+    const ids = new Set(presetLayers(preset, link));
+    setSelectedView(presetId);
+    setEnabled(Object.fromEntries(snapshot.layers.map(layer => [layer.id, ids.has(layer.id)])));
+  };
+  const assessment = activeLink?.assessment as LinkAssessment | undefined;
+  const budget = activeLink?.budget as Record<string, any> | undefined;
+  const cleanMargin = asNum(budget?.clean_margin_db ?? activeLink?.clean_margin_db);
+  const jammedMargin = asNum(budget?.jammed_margin_db ?? activeLink?.margin_db);
+  const reserve = asNum(budget?.reserve_db);
+  const marginValues = [cleanMargin, jammedMargin, reserve, 0].filter((value): value is number => value !== null);
+  const marginLow = Math.min(...marginValues, -1), marginHigh = Math.max(...marginValues, 1), marginSpan = Math.max(1, marginHigh - marginLow);
+  const zeroMark = `${(0 - marginLow) / marginSpan * 100}%`, reserveMark = reserve === null ? null : `${(reserve - marginLow) / marginSpan * 100}%`;
+  const marginBar = (value: number | null, color: string) => {
+    if (value === null) return undefined;
+    const zero = (0 - marginLow) / marginSpan * 100, point = (value - marginLow) / marginSpan * 100;
+    return { marginLeft: `${Math.min(zero, point)}%`, width: `${Math.abs(point - zero)}%`, background: color };
+  };
+  const assessmentColor = assessment?.color ?? '#64748b';
+  const cleanColor = cleanMargin !== null && cleanMargin < 0 ? '#6b7280' : '#22c55e';
+  const ems = budget?.ems_reference as Record<string, any> | undefined;
+  const curve = curveSegments(ems?.range_curve, reserve);
 
   return <>
     <RenderedRF snapshot={snapshot} enabled={enabled} opacity={opacity} onError={setRenderError} />
@@ -159,16 +227,28 @@ export default function RFSimulationLayer() {
       {renderError && <div className="wv-rf-status warn">Render error · {renderError}</div>}
       {snapshot && <>
         <button className="wv-rf-fit" onClick={fit}>Fit simulated scenario</button>
-        {!!snapshot.links?.length && <div className="wv-rf-link"><label>End-to-end link <select value={selected} onChange={e => setSelected(Number(e.target.value))}>{snapshot.links.map((link, index) => <option key={String(link.id ?? index)} value={index}>{String(link.id ?? `Link ${index + 1}`)}</option>)}</select></label>
-          {activeLink && <div className="wv-rf-metrics">Status: {String(activeLink.status ?? 'unknown')}<br />Margin: {readable(activeLink.margin_db)} dB<br />J/S: {readable(activeLink.j_to_s_db)} dB<br />Range: {readable(typeof activeLink.distance_m === 'number' ? activeLink.distance_m / 1000 : null)} km</div>}</div>}
-        <button className="wv-rf-fit" onClick={() => setLayersOpen(value => !value)} aria-expanded={layersOpen}>{layersOpen ? 'Hide' : 'Show'} {snapshot.layers.length} RF layers</button>
-        {layersOpen && <div className="wv-rf-layers">{snapshot.layers.map(layer => <div className="wv-rf-layer" key={layer.id}>
+        {snapshot.view_presets?.length ? <div className="wv-rf-views" aria-label="RF task views">{snapshot.view_presets.map(view => <button key={view.id} className={view.id === selectedView ? 'active' : ''} onClick={() => applyPreset(view.id)}>{view.label}</button>)}</div> : null}
+        {activePreset && <div className="wv-rf-view-description">{activePreset.description}</div>}
+        {!!snapshot.links?.length && <div className="wv-rf-link"><label>End-to-end link <select value={selected} onChange={e => { const next = Number(e.target.value); setSelected(next); if (selectedView) applyPreset(selectedView, next); }}>{snapshot.links.map((link, index) => <option key={String(link.id ?? index)} value={index}>{String(link.tx_label ?? link.id ?? `Link ${index + 1}`)} → {String(link.rx_label ?? '')}</option>)}</select></label>
+          {activeLink && <div className="wv-rf-metrics"><strong>{String(activeLink.tx_label ?? activeLink.tx_entity ?? 'TX')} → {String(activeLink.rx_label ?? activeLink.rx_entity ?? 'RX')}</strong><div className={`wv-rf-assessment ${statusClass(assessment?.id ?? activeLink.status)}`}><i style={{ background: assessmentColor }} />{assessment?.label ?? String(activeLink.status ?? 'unknown')}<span>{assessment?.reason ?? 'No assessment reason supplied.'}</span></div><div className="wv-rf-margin"><div className="wv-rf-axis"><span>{readable(marginLow)}</span><span style={{ left: zeroMark }}>0 closure</span>{reserveMark && <span className="reserve" style={{ left: reserveMark }}>reserve</span>}<span>{readable(marginHigh)} dB</span></div>{cleanMargin !== null ? <><span>Clean {readable(cleanMargin)} dB</span><b style={marginBar(cleanMargin, cleanColor)} /></> : <span>Clean margin unavailable</span>}{jammedMargin !== null ? <><span>Jammed {readable(jammedMargin)} dB</span><b className="jammed" style={marginBar(jammedMargin, assessmentColor)} /></> : <span>Jammed margin unavailable</span>}</div><div>Reserve {readable(reserve)} dB · loss {readable(budget?.margin_loss_db ?? activeLink.degradation_db)} dB · J/S {readable(activeLink.j_to_s_db)} dB</div></div>}
+          {budget?.available ? <details className="wv-rf-budget"><summary>Receiver power & threshold (dBm)</summary><table><tbody>{(budget.terms ?? []).map((term: any) => <tr key={term.label}><th>{term.label}</th><td>{readable(term.value_dbm)}</td></tr>)}<tr><th>Noise floor</th><td>{readable(budget.noise_floor_dbm)}</td></tr><tr><th>Required signal (clean)</th><td>{readable(budget.required_signal_dbm)}</td></tr><tr><th>Required signal (jammed)</th><td>{readable(budget.jammed_required_signal_dbm)}</td></tr><tr><th>Received power</th><td>{readable(budget.received_power_dbm)}</td></tr></tbody></table><div>Receiver processing gain: {readable(budget.processing_gain_db)} dB. Terrain coverage: {budget.terrain_covered ? 'available' : 'not available'}.</div></details> : <div className="wv-rf-note">Budget unavailable: {String(budget?.reason ?? 'no receiver budget was supplied')}</div>}
+          {ems?.available ? <details className="wv-rf-budget"><summary>Native EMS free-space reference</summary><div>{ems.label} · native margin {readable(ems.native_margin_db)} dB · EMS + receiver PG {readable(ems.margin_db)} dB · current terrain margin {readable(budget?.clean_margin_db)} dB</div>{curve.paths.length ? <><svg className="wv-rf-curve" viewBox="0 0 200 50" role="img" aria-label="Native EMS free-space margin curve with distance in kilometres and margin in dB"><line x1="5" x2="195" y1={47 - (0 - curve.minY) / (curve.maxY - curve.minY) * 42} y2={47 - (0 - curve.minY) / (curve.maxY - curve.minY) * 42} stroke="#aab8be" strokeDasharray="2 2" />{reserve !== null && <line x1="5" x2="195" y1={47 - (reserve - curve.minY) / (curve.maxY - curve.minY) * 42} y2={47 - (reserve - curve.minY) / (curve.maxY - curve.minY) * 42} stroke="#f3bf4f" strokeDasharray="2 2" />}{curve.paths.map((path, index) => <polyline key={index} fill="none" stroke="#5eead4" strokeWidth="2" points={path} />)}</svg><div>{readable(curve.minX)}–{readable(curve.maxX)} km · {readable(curve.minY)}–{readable(curve.maxY)} dB · dashed gray 0 dB, amber reserve</div></> : <div>Reference curve unavailable: fewer than two contiguous numeric distance/margin points.</div>}{Array.isArray(ems.notes) && ems.notes.map((note: unknown, index: number) => <div className="wv-rf-note" key={index}>{String(note)}</div>)}<div>Free-space reference excludes terrain and jamming. Primary budget applies receiver processing gain.</div></details> : <div className="wv-rf-note">Native EMS reference unavailable: {String(ems?.reason ?? 'not supplied')}</div>}
+        </div>}
+        {snapshot.status_legend?.length ? <div className="wv-rf-status-legend">{snapshot.status_legend.map(item => <span key={item.id}><i style={{ background: item.color }} />{item.label}: {item.description}</span>)}</div> : null}
+        {snapshot.asset_legend?.length ? <div className="wv-rf-status-legend">{snapshot.asset_legend.map(item => <span key={item.id}><i style={{ background: item.color }} />{item.label}</span>)}</div> : null}
+        <div className="wv-rf-active-legend">{snapshot.layers.filter(layer => enabled[layer.id]).flatMap(layer => layer.legend ?? []).filter((item, index, items) => items.findIndex(other => other.color === item.color && other.label === item.label) === index).map(item => <span key={`${item.color}-${item.label}`}><i style={{ background: item.color }} />{item.label}</span>)}</div>
+        <a className="wv-rf-ems-link" href="http://127.0.0.1:8000/tools/ems-resilience.html">Open EMS analyses</a>
+        <button className="wv-rf-fit" onClick={() => setLayersOpen(value => !value)} aria-expanded={layersOpen}>{layersOpen ? 'Hide' : 'Show'} advanced layers ({snapshot.layers.length})</button>
+        {layersOpen && <div className="wv-rf-layers">{Object.entries(snapshot.layers.reduce<Record<string, RFLayer[]>>((groups, layer) => { (groups[layer.group ?? 'Other'] ??= []).push(layer); return groups; }, {})).map(([group, layers]) => <details className="wv-rf-group" key={group}><summary>{group} ({layers.length})</summary>{layers.map(layer => <div className="wv-rf-layer" key={layer.id}>
           <label><input type="checkbox" checked={!!enabled[layer.id]} onChange={e => setEnabled(prev => ({ ...prev, [layer.id]: e.target.checked }))} /> {layer.title}</label>
+          {layer.description && <small>{layer.description}</small>}
           <input aria-label={`${layer.title} opacity`} type="range" min="0" max="100" value={Math.round((opacity[layer.id] ?? .25) * 100)} onChange={e => setOpacity(prev => ({ ...prev, [layer.id]: Number(e.target.value) / 100 }))} />
           <span>{Math.round((opacity[layer.id] ?? .25) * 100)}%</span>
           {layer.legend && <div className="wv-rf-legend">{layer.legend.map(item => <span key={item.label}><i style={{ background: item.color }} />{item.label}</span>)}</div>}
-        </div>)}</div>}
+          {layer.scale_note && <small className="wv-rf-scale">{layer.units} · {layer.scale_note}</small>}
+        </div>)}</details>)}</div>}
         <details className="wv-rf-details"><summary>Scenario, terrain and notes</summary><div className="wv-rf-meta">{snapshot.scenario_name}<br />{snapshot.model.toUpperCase()} · {String(snapshot.terrain?.source ?? 'terrain source declared')}<br />{String(snapshot.terrain?.attribution ?? 'Terrain attribution supplied by RF service')}</div>
+        {snapshot.model_summary?.description ? <div className="wv-rf-note">{snapshot.model_summary.description}</div> : null}
         <div className="wv-rf-note">End-to-end link rows are terminal assessments. Colored route segments are sampled virtual-receiver susceptibility, not separate end-to-end results.</div>
         {snapshot.notes?.length ? <div className="wv-rf-note">{snapshot.notes[0]}</div> : null}</details>
       </>}

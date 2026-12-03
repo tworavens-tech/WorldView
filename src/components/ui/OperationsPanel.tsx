@@ -64,15 +64,15 @@ const LAYER_OPTIONS: { key: 'flights' | 'satellites' | 'earthquakes' | 'traffic'
   { key: 'carriers',      label: 'CARRIER GROUPS',  icon: '⚓' },
   { key: 'satellites',    label: 'SATELLITES',      icon: '🛰' },
   { key: 'ships',         label: 'NAVAL / AIS',     icon: '🚢' },
-  { key: 'conflicts',     label: 'KONFLIKTE',       icon: '💥' },
-  { key: 'fires',         label: 'BRÄNDE (FIRMS)',  icon: '🔥' },
+  { key: 'conflicts',     label: 'CONFLICTS',       icon: '💥' },
+  { key: 'fires',         label: 'FIRES (FIRMS)',   icon: '🔥' },
   { key: 'naturalEvents', label: 'NAT. EVENTS',     icon: '🌪' },
-  { key: 'earthquakes',   label: 'SEISMIK',         icon: '🌍' },
+  { key: 'earthquakes',   label: 'SEISMIC',         icon: '🌍' },
   { key: 'zones',         label: 'GEO ZONES',       icon: '⚠' },
-  { key: 'heatmap',       label: 'DENSITY MAP',     icon: '◼' },
+  { key: 'heatmap',       label: 'TRAFFIC DENSITY',     icon: '◼' },
   { key: 'cctv',          label: 'CCTV FEEDS',      icon: '📹' },
   { key: 'persons',       label: 'INTERPOL NOTICES',icon: '⚠' },
-  { key: 'traffic',       label: 'STRASSENVERKEHR', icon: '🚗' },
+  { key: 'traffic',       label: 'ROAD TRAFFIC',    icon: '🚗' },
 ];
 
 const ALTITUDE_BANDS: { band: AltitudeBand; label: string; colour: string; dotColour: string }[] = [

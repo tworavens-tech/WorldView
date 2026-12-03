@@ -48,7 +48,7 @@ export default function GroqChat({ onClose, onAction }: GroqChatProps) {
       try {
         onAction(a);
       } catch (e) {
-        console.warn('[GROQ] Action ausführungsfehler', e);
+        console.warn('[GROQ] Action execution error', e);
       }
     }
   }, [onAction]);
@@ -138,9 +138,9 @@ export default function GroqChat({ onClose, onAction }: GroqChatProps) {
               background: 'none',
               border: 'none',
             }}
-            title={actionMode === 'auto' ? 'Aktionen sofort ausführen' : 'Aktionen manuell bestätigen'}
+            title={actionMode === 'auto' ? 'Run actions immediately' : 'Confirm actions manually'}
           >
-            {actionMode === 'auto' ? 'AUTO' : 'MANU'}
+            {actionMode === 'auto' ? 'AUTO' : 'MANUAL'}
           </button>
           {messages.length > 0 && (
             <button
@@ -160,14 +160,14 @@ export default function GroqChat({ onClose, onAction }: GroqChatProps) {
       <div className="flex-1 overflow-y-auto p-3" style={{ gap: '10px', display: 'flex', flexDirection: 'column' }}>
         {messages.length === 0 && (
           <div style={{ color: '#374151', fontSize: '11px', fontFamily: 'monospace', fontStyle: 'italic', marginTop: '8px' }}>
-            Frag mich über Regionen, Konflikte, Flugbewegungen oder aktuelle Bedrohungslagen.
+            Ask about regions, conflicts, flight activity, or current threat conditions.
             <br /><br />
             <span style={{ color: '#4b5563' }}>
-              Beispiele:<br />
-              „Zoom nach Diepoldsau"<br />
-              „Zeig mir den Mittleren Osten"<br />
-              „Toggle Konflikte ein"<br />
-              „Analysiere Taiwan Straße"
+              Examples:<br />
+              “Zoom to Diepoldsau”<br />
+              “Show the Middle East”<br />
+              “Show conflicts”<br />
+              “Analyze the Taiwan Strait”
             </span>
           </div>
         )}
@@ -196,7 +196,7 @@ export default function GroqChat({ onClose, onAction }: GroqChatProps) {
 
         {loading && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#374151', fontSize: '11px', fontFamily: 'monospace' }}>
-            <span className="animate-pulse">⬡ ANALYSE LÄUFT...</span>
+            <span className="animate-pulse">⬡ ANALYSIS RUNNING...</span>
           </div>
         )}
 
@@ -211,7 +211,7 @@ export default function GroqChat({ onClose, onAction }: GroqChatProps) {
             fontSize: '11px',
             color: '#fbbf24',
           }}>
-            <div style={{ marginBottom: '6px', fontWeight: 700 }}>⏳ AUSSTEHENDE AKTIONEN</div>
+            <div style={{ marginBottom: '6px', fontWeight: 700 }}>⏳ PENDING ACTIONS</div>
             {pendingActions.map((a, i) => (
               <div key={i} style={{ fontSize: '10px', color: '#9ca3af', marginBottom: '2px' }}>
                 {i + 1}. {a.type}
@@ -233,7 +233,7 @@ export default function GroqChat({ onClose, onAction }: GroqChatProps) {
                   cursor: 'pointer',
                 }}
               >
-                AUSFÜHREN
+                RUN
               </button>
               <button
                 onClick={() => setPendingActions([])}
@@ -248,7 +248,7 @@ export default function GroqChat({ onClose, onAction }: GroqChatProps) {
                   cursor: 'pointer',
                 }}
               >
-                IGNORIEREN
+                IGNORE
               </button>
             </div>
           </div>
@@ -273,7 +273,7 @@ export default function GroqChat({ onClose, onAction }: GroqChatProps) {
               send();
             }
           }}
-          placeholder="Befehl eingeben..."
+          placeholder="Enter a command..."
           style={{
             flex: 1,
             background: 'rgba(10,14,30,0.8)',

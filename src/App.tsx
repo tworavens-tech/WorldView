@@ -118,7 +118,7 @@ function App() {
   // Boot sequence
   const [booted, setBooted] = useState(() => {
     if (typeof window !== 'undefined') {
-      return new URLSearchParams(window.location.search).has('noboot');
+      return ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) || new URLSearchParams(window.location.search).has('noboot');
     }
     return false;
   });

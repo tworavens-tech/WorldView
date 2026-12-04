@@ -65,6 +65,38 @@ export function curveSegments(points: CurvePoint[] | undefined, reserve: unknown
   return { paths, minX, maxX, minY: minY - pad, maxY: maxY + pad };
 }
 
+function RFOverlayKey({ snapshot, enabled, opacity }: { snapshot: Snapshot; enabled: Record<string, boolean>; opacity: Record<string, number> }) {
+  const heatmaps = snapshot.layers.filter(layer =>
+    (enabled[layer.id] ?? layer.visible ?? true) && layer.image_data_url);
+  return <details className="rf-overlay-key" open>
+    <summary>RF Overlay Key</summary>
+    <div className="rf-overlay-key-content">
+      <h4>Link health · line colors</h4>
+      {(snapshot.status_legend ?? []).map(item => <div className="rf-key-row" key={item.id}>
+        <i className={`rf-key-line${['unknown', 'unavailable'].includes(item.id) ? ' dashed' : ''}`} style={{ color: item.color }} />
+        <span><strong>{item.label}</strong> — {item.description}</span>
+      </div>)}
+      <h4>Assets and range colors</h4>
+      <div className="rf-key-assets">{(snapshot.asset_legend ?? []).map(item => <span key={item.id}>
+        <i className={`rf-key-dot${item.id === 'receiver' ? ' ring' : ''}`} style={{ color: item.color }} />{item.label}
+      </span>)}</div>
+      <div className="rf-key-row"><span className="rf-key-symbol" aria-hidden="true">◎</span><span>Rings show range or planning extent. Directional cones follow antenna heading; circular rings are omnidirectional.</span></div>
+      <p>Planning rings are not guaranteed coverage. Sensor range outlines mark the farthest eligible sample; gaps may exist.</p>
+      <h4>Visible heatmaps · numeric scales</h4>
+      {!heatmaps.length && <p>No heatmaps enabled. Choose Coverage, Interference, Detection, or another RF view to see its scale here.</p>}
+      {heatmaps.map(layer => <section className="rf-key-surface" key={layer.id}>
+        <strong>{layer.title}</strong>
+        <div className="rf-key-units">{layer.units || 'Unitless'} · {Math.round((opacity[layer.id] ?? layer.opacity ?? .25) * 100)}% opacity</div>
+        {(layer.legend ?? []).map(item => <div className="rf-key-row" key={item.label}>
+          <i className="rf-key-swatch" style={{ background: item.color }} /><span>{item.label}</span>
+        </div>)}
+        {layer.scale_note && <p>{layer.scale_note}</p>}
+      </section>)}
+      <p>Colors apply to the labeled metric: purple detection is not link health; J/S is jammer-to-signal power, not proof of link loss. Transparent cells can mean masked or missing data.</p>
+    </div>
+  </details>;
+}
+
 function RenderedRF({ snapshot, enabled, opacity, onError }: { snapshot: Snapshot | null; enabled: Record<string, boolean>; opacity: Record<string, number>; onError: (message: string) => void }) {
   const { viewer } = useCesium();
   const sourceRef = useRef<GeoJsonDataSource[]>([]);
@@ -229,14 +261,12 @@ export default function RFSimulationLayer() {
         <button className="wv-rf-fit" onClick={fit}>Fit simulated scenario</button>
         {snapshot.view_presets?.length ? <div className="wv-rf-views" aria-label="RF task views">{snapshot.view_presets.map(view => <button key={view.id} className={view.id === selectedView ? 'active' : ''} onClick={() => applyPreset(view.id)}>{view.label}</button>)}</div> : null}
         {activePreset && <div className="wv-rf-view-description">{activePreset.description}</div>}
+        <RFOverlayKey snapshot={snapshot} enabled={enabled} opacity={opacity} />
         {!!snapshot.links?.length && <div className="wv-rf-link"><label>End-to-end link <select value={selected} onChange={e => { const next = Number(e.target.value); setSelected(next); if (selectedView) applyPreset(selectedView, next); }}>{snapshot.links.map((link, index) => <option key={String(link.id ?? index)} value={index}>{String(link.tx_label ?? link.id ?? `Link ${index + 1}`)} → {String(link.rx_label ?? '')}</option>)}</select></label>
           {activeLink && <div className="wv-rf-metrics"><strong>{String(activeLink.tx_label ?? activeLink.tx_entity ?? 'TX')} → {String(activeLink.rx_label ?? activeLink.rx_entity ?? 'RX')}</strong><div className={`wv-rf-assessment ${statusClass(assessment?.id ?? activeLink.status)}`}><i style={{ background: assessmentColor }} />{assessment?.label ?? String(activeLink.status ?? 'unknown')}<span>{assessment?.reason ?? 'No assessment reason supplied.'}</span></div><div className="wv-rf-margin"><div className="wv-rf-axis"><span>{readable(marginLow)}</span><span style={{ left: zeroMark }}>0 closure</span>{reserveMark && <span className="reserve" style={{ left: reserveMark }}>reserve</span>}<span>{readable(marginHigh)} dB</span></div>{cleanMargin !== null ? <><span>Clean {readable(cleanMargin)} dB</span><b style={marginBar(cleanMargin, cleanColor)} /></> : <span>Clean margin unavailable</span>}{jammedMargin !== null ? <><span>Jammed {readable(jammedMargin)} dB</span><b className="jammed" style={marginBar(jammedMargin, assessmentColor)} /></> : <span>Jammed margin unavailable</span>}</div><div>Reserve {readable(reserve)} dB · loss {readable(budget?.margin_loss_db ?? activeLink.degradation_db)} dB · J/S {readable(activeLink.j_to_s_db)} dB</div></div>}
           {budget?.available ? <details className="wv-rf-budget"><summary>Receiver power & threshold (dBm)</summary><table><tbody>{(budget.terms ?? []).map((term: any) => <tr key={term.label}><th>{term.label}</th><td>{readable(term.value_dbm)}</td></tr>)}<tr><th>Noise floor</th><td>{readable(budget.noise_floor_dbm)}</td></tr><tr><th>Required signal (clean)</th><td>{readable(budget.required_signal_dbm)}</td></tr><tr><th>Required signal (jammed)</th><td>{readable(budget.jammed_required_signal_dbm)}</td></tr><tr><th>Received power</th><td>{readable(budget.received_power_dbm)}</td></tr></tbody></table><div>Receiver processing gain: {readable(budget.processing_gain_db)} dB. Terrain coverage: {budget.terrain_covered ? 'available' : 'not available'}.</div></details> : <div className="wv-rf-note">Budget unavailable: {String(budget?.reason ?? 'no receiver budget was supplied')}</div>}
           {ems?.available ? <details className="wv-rf-budget"><summary>Native EMS free-space reference</summary><div>{ems.label} · native margin {readable(ems.native_margin_db)} dB · EMS + receiver PG {readable(ems.margin_db)} dB · current terrain margin {readable(budget?.clean_margin_db)} dB</div>{curve.paths.length ? <><svg className="wv-rf-curve" viewBox="0 0 200 50" role="img" aria-label="Native EMS free-space margin curve with distance in kilometres and margin in dB"><line x1="5" x2="195" y1={47 - (0 - curve.minY) / (curve.maxY - curve.minY) * 42} y2={47 - (0 - curve.minY) / (curve.maxY - curve.minY) * 42} stroke="#aab8be" strokeDasharray="2 2" />{reserve !== null && <line x1="5" x2="195" y1={47 - (reserve - curve.minY) / (curve.maxY - curve.minY) * 42} y2={47 - (reserve - curve.minY) / (curve.maxY - curve.minY) * 42} stroke="#f3bf4f" strokeDasharray="2 2" />}{curve.paths.map((path, index) => <polyline key={index} fill="none" stroke="#5eead4" strokeWidth="2" points={path} />)}</svg><div>{readable(curve.minX)}–{readable(curve.maxX)} km · {readable(curve.minY)}–{readable(curve.maxY)} dB · dashed gray 0 dB, amber reserve</div></> : <div>Reference curve unavailable: fewer than two contiguous numeric distance/margin points.</div>}{Array.isArray(ems.notes) && ems.notes.map((note: unknown, index: number) => <div className="wv-rf-note" key={index}>{String(note)}</div>)}<div>Free-space reference excludes terrain and jamming. Primary budget applies receiver processing gain.</div></details> : <div className="wv-rf-note">Native EMS reference unavailable: {String(ems?.reason ?? 'not supplied')}</div>}
         </div>}
-        {snapshot.status_legend?.length ? <div className="wv-rf-status-legend">{snapshot.status_legend.map(item => <span key={item.id}><i style={{ background: item.color }} />{item.label}: {item.description}</span>)}</div> : null}
-        {snapshot.asset_legend?.length ? <div className="wv-rf-status-legend">{snapshot.asset_legend.map(item => <span key={item.id}><i style={{ background: item.color }} />{item.label}</span>)}</div> : null}
-        <div className="wv-rf-active-legend">{snapshot.layers.filter(layer => enabled[layer.id]).flatMap(layer => layer.legend ?? []).filter((item, index, items) => items.findIndex(other => other.color === item.color && other.label === item.label) === index).map(item => <span key={`${item.color}-${item.label}`}><i style={{ background: item.color }} />{item.label}</span>)}</div>
         <a className="wv-rf-ems-link" href="http://127.0.0.1:8000/tools/ems-resilience.html">Open EMS analyses</a>
         <button className="wv-rf-fit" onClick={() => setLayersOpen(value => !value)} aria-expanded={layersOpen}>{layersOpen ? 'Hide' : 'Show'} advanced layers ({snapshot.layers.length})</button>
         {layersOpen && <div className="wv-rf-layers">{Object.entries(snapshot.layers.reduce<Record<string, RFLayer[]>>((groups, layer) => { (groups[layer.group ?? 'Other'] ??= []).push(layer); return groups; }, {})).map(([group, layers]) => <details className="wv-rf-group" key={group}><summary>{group} ({layers.length})</summary>{layers.map(layer => <div className="wv-rf-layer" key={layer.id}>
